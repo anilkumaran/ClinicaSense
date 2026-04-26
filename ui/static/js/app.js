@@ -21,6 +21,7 @@
   const chatError = document.getElementById("chatError");
   const chatLoadingBar = document.getElementById("chatLoadingBar");
   const chatReportHint = document.getElementById("chatReportHint");
+  const chatAboutReport = document.getElementById("chatAboutReport");
 
   const SS_KEY_CTX = "clinicasense_report_context";
   const SS_KEY_RK = "clinicasense_report_key";
@@ -189,7 +190,7 @@
     if (lastReportContext || lastReportKey) {
       chatReportHint.classList.remove("d-none");
       chatReportHint.textContent =
-        "You can ask follow-up questions about the report you analyzed (summary, values, or wording).";
+        "For general topics, leave the checkbox off. Check it only when your message is about the report you analyzed.";
     } else {
       chatReportHint.classList.add("d-none");
     }
@@ -210,6 +211,7 @@
     meta.className = "chat-meta";
     meta.textContent = role === "user" ? "You" : "ClinicaSense";
     const body = document.createElement("div");
+    body.className = "bubble-body";
     body.textContent = content;
     wrap.appendChild(meta);
     wrap.appendChild(body);
@@ -229,16 +231,22 @@
     chatSendBtn.disabled = true;
     chatLoadingBar.classList.remove("d-none");
 
+    const includeReport = !!(chatAboutReport && chatAboutReport.checked);
+    const payload = {
+      message: text,
+      history: chatHistory,
+      include_report_context: includeReport,
+    };
+    if (includeReport) {
+      if (lastReportKey) payload.report_key = lastReportKey;
+      if (lastReportContext) payload.report_context = lastReportContext;
+    }
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          history: chatHistory,
-          ...(lastReportKey ? { report_key: lastReportKey } : {}),
-          ...(lastReportContext ? { report_context: lastReportContext } : {}),
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

@@ -54,3 +54,16 @@
   color: #6c757d;
   margin-bottom: 0.25rem;
 }
+
+/* Readable multi-paragraph model output */
+.report-summary,
+.chat-bubble .bubble-body,
+#reportError {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.report-summary {
+  line-height: 1.55;
+  font-size: 1.05rem;
+}

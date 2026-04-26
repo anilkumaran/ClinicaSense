@@ -83,7 +83,7 @@
                 </div>
                 <div id="reportError" class="alert alert-danger d-none" role="alert"></div>
                 <div id="reportContent" class="d-none">
-                  <p class="lead" id="summaryText"></p>
+                  <p class="lead report-summary" id="summaryText"></p>
                   <div id="abnormalitiesBlock" class="mb-4 d-none">
                     <h4 class="h6 text-warning">Possible abnormalities / follow-ups</h4>
                     <ul class="mb-0" id="abnormalitiesList"></ul>
@@ -133,19 +133,27 @@
             <div id="chatWindow" class="chat-window px-3 py-3"></div>
             <div class="border-top bg-light p-3">
               <div id="chatError" class="alert alert-danger py-2 d-none small mb-2" role="alert"></div>
-              <form id="chatForm" class="d-flex gap-2 align-items-end">
-                <div class="flex-grow-1">
-                  <label for="chatInput" class="visually-hidden">Message</label>
-                  <textarea
-                    id="chatInput"
-                    class="form-control"
-                    rows="2"
-                    placeholder="Ask a health question, or ask about your analyzed report…"
-                    required
-                  ></textarea>
+              <form id="chatForm" class="d-flex flex-column gap-2">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="chatAboutReport" />
+                  <label class="form-check-label small" for="chatAboutReport">
+                    This message is about my <strong>analyzed report</strong> (include lab summary in the request)
+                  </label>
                 </div>
-                <div class="d-flex flex-column gap-2">
-                  <button type="submit" class="btn btn-primary" id="chatSendBtn">Send</button>
+                <div class="d-flex gap-2 align-items-end">
+                  <div class="flex-grow-1">
+                    <label for="chatInput" class="visually-hidden">Message</label>
+                    <textarea
+                      id="chatInput"
+                      class="form-control"
+                      rows="2"
+                      placeholder="General health question (leave box unchecked), or check the box for report follow-ups…"
+                      required
+                    ></textarea>
+                  </div>
+                  <div class="d-flex flex-column gap-2">
+                    <button type="submit" class="btn btn-primary" id="chatSendBtn">Send</button>
+                  </div>
                 </div>
               </form>
             </div>

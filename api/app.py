@@ -84,12 +84,30 @@ REPORT_JSON_SCHEMA: dict = {
     "required": ["summary", "abnormalities", "tests"],
 }
 
-MEDICAL_CHAT_SYSTEM = """You are ClinicaSense, a calm, clear medical information assistant.
+MEDICAL_CHAT_SYSTEM_BASE = """You are ClinicaSense, a calm, clear medical information assistant.
 You explain concepts in plain language suitable for a general audience.
 You are not a substitute for a licensed clinician; always encourage users to seek professional care for diagnosis, treatment, or emergencies.
 If asked about emergencies or severe symptoms, advise calling local emergency services immediately.
 Stay factual, avoid definitive diagnoses from limited information, and cite uncertainty when appropriate.
-The conversation may begin with a user message that contains ---- REPORT ANALYSIS ---- JSON from the user's ClinicaSense upload, followed by your acknowledgment. Whenever that analysis is present in the thread, you MUST use it to answer questions about "this report", "above", "my results", or their overall picture—never claim no report was received. Stay within that JSON plus general medical education; do not invent numbers."""
+For general medical questions (symptoms, conditions, definitions) with no personal lab data in this thread, answer from general medical knowledge only. Do not invent or interpret lab values the user did not provide in this conversation."""
+
+MEDICAL_CHAT_REPORT_SUFFIX = """
+When this thread includes a user message with ---- REPORT ANALYSIS ---- JSON from the user's ClinicaSense upload (and the following model acknowledgment), the user chose to ask about that report. Then you MUST use that JSON for questions about their results, "above", "this report", or their overall picture—never claim the report was not received. Stay within that JSON plus general medical education; do not invent numbers beyond it."""
+
+CHAT_OUTPUT_STYLE = """
+How to write every reply (important for readability):
+- Use a warm, conversational tone. Start with a short direct answer to what they asked.
+- Use short paragraphs (at most about four sentences each), separated by a blank line.
+- When you have several points, use simple bullet lines starting with "- " (one idea per line).
+- Explain any medical term in plain English the first time you use it.
+- Avoid dense walls of text, tables, or HTML; plain text only. No markdown headings like ###."""
+
+
+def _chat_system_instruction(*, include_report_context: bool) -> str:
+    core = MEDICAL_CHAT_SYSTEM_BASE.strip()
+    if include_report_context:
+        core += "\n" + MEDICAL_CHAT_REPORT_SUFFIX.strip()
+    return core + "\n" + CHAT_OUTPUT_STYLE.strip()
 
 REPORT_CONTEXT_MAX_SUMMARY = 24_000
 REPORT_CONTEXT_MAX_OCR = 8_000
@@ -152,8 +170,14 @@ def _sanitize_report_context(raw: object) -> dict | None:
     }
 
 
-def _chat_system_instruction() -> str:
-    return MEDICAL_CHAT_SYSTEM
+def _include_report_context_in_chat(body: dict) -> bool:
+    """Client must opt in so general questions are not answered with lab-report data."""
+    v = body.get("include_report_context")
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return False
 
 
 def _report_cache_key(filename: str) -> str:
@@ -195,9 +219,9 @@ def _report_bootstrap_contents(report_context: dict) -> list[types.Content]:
         f"---- REPORT ANALYSIS ----\n{block}\n---- END ----"
     )
     model_text = (
-        "I have read the ClinicaSense analysis JSON above. I will use it to answer follow-up questions about that "
-        "report together with general medical information. I will not say that no report was provided while this "
-        "analysis is in the conversation."
+        "I have read the ClinicaSense analysis JSON above. I will use it only for questions that relate to that "
+        "report or its values, together with general medical information when helpful. I will not say the report "
+        "was missing while this JSON is in the thread."
     )
     return [
         types.Content(role="user", parts=[types.Part.from_text(text=user_text)]),
@@ -208,12 +232,21 @@ def _report_bootstrap_contents(report_context: dict) -> list[types.Content]:
 REPORT_ANALYSIS_PROMPT = """You receive raw OCR text extracted from a medical lab or imaging report (may contain noise or incomplete lines).
 
 Return JSON matching the provided schema (response format is enforced).
-- summary: 2-4 short paragraphs in patient-friendly language explaining what the report seems to show overall
-- abnormalities: bullet-style strings for anything outside typical ranges or noteworthy—use [] if none clear
-- tests: rows with test_name, result, reference_range (use "" for reference_range when not in the text)
+
+Field "summary" (string, patient-facing):
+- Write as if speaking to the person who had the test: warm, calm, plain English (about 8th–10th grade reading level).
+- Open with one or two sentences on what kind of report this is and the big picture in everyday words.
+- Then 2–3 short paragraphs with a blank line between each (use real line breaks in the summary string so it is easy to read on screen).
+- In each paragraph, keep sentences fairly short. Avoid lab jargon unless you briefly explain it in parentheses.
+- If something is uncertain or OCR is noisy, say so honestly. End with a gentle reminder to discuss with their clinician for decisions.
+- Do not use markdown (#, **, tables); plain sentences only inside the JSON string.
+
+Field "abnormalities": short bullet-style strings (each one line, easy to read)—only what may be outside typical ranges or worth asking a doctor about; use [] if none are clear.
+
+Field "tests": rows with test_name, result, reference_range (use "" for reference_range when not in the text). Use clear, human-readable test names.
 
 Rules:
-- If OCR is too garbled to trust, explain in summary, use [] for abnormalities and tests.
+- If OCR is too garbled to trust, say that clearly in summary, use [] for abnormalities and tests.
 - Do not invent numbers; only use values that reasonably appear in the OCR text."""
 
 
@@ -604,13 +637,16 @@ def chat():
     if not isinstance(history, list):
         history = []
 
-    report_context = _sanitize_report_context(body.get("report_context"))
-    if report_context is None:
-        rk = body.get("report_key")
-        if isinstance(rk, str) and rk.strip():
-            disk = _read_cached_analysis(rk.strip())
-            if disk:
-                report_context = _sanitize_report_context(disk)
+    include_report = _include_report_context_in_chat(body)
+    report_context = None
+    if include_report:
+        report_context = _sanitize_report_context(body.get("report_context"))
+        if report_context is None:
+            rk = body.get("report_key")
+            if isinstance(rk, str) and rk.strip():
+                disk = _read_cached_analysis(rk.strip())
+                if disk:
+                    report_context = _sanitize_report_context(disk)
 
     contents: list[types.Content] = []
     if report_context:
@@ -647,7 +683,9 @@ def chat():
             response = client.models.generate_content(
                 model=GEMINI_MODEL,
                 contents=contents,
-                config=types.GenerateContentConfig(system_instruction=_chat_system_instruction()),
+                config=types.GenerateContentConfig(
+                    system_instruction=_chat_system_instruction(include_report_context=include_report),
+                ),
             )
             reply = (response.text or "").strip() or None
         except (genai_errors.ClientError, genai_errors.ServerError) as exc:
@@ -657,7 +695,10 @@ def chat():
 
     if not reply and _ollama_should_try():
         try:
-            reply = _ollama_chat_reply(contents, _chat_system_instruction()).strip() or None
+            reply = _ollama_chat_reply(
+                contents,
+                _chat_system_instruction(include_report_context=include_report),
+            ).strip() or None
             llm_used = "ollama"
         except Exception as exc:  # noqa: BLE001
             ollama_error = exc
