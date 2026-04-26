@@ -65,6 +65,9 @@ db.sqlite3-journal
 instance/
 .webassets-cache
 
+# Cached LLM report responses (may resemble PHI); keep folder visible via .gitkeep
+api/responses/*.json
+
 # Scrapy stuff:
 .scrapy
 

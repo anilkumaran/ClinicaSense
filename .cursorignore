@@ -1,0 +1,5 @@
+# Python virtualenvs — never edited; hide from search/file tree noise
+.venv/
+api/.venv/
+venv/
+ENV/

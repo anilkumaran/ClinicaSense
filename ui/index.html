@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClinicaSense</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  </head>
+  <body class="bg-light">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
+      <div class="container">
+        <a class="navbar-brand fw-semibold" href="#">ClinicaSense</a>
+        <button
+          class="navbar-toggler"
+          type="button"
+          data-bs-toggle="collapse"
+          data-bs-target="#navMain"
+          aria-controls="navMain"
+          aria-expanded="false"
+          aria-label="Toggle navigation"
+        >
+          <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navMain">
+          <ul class="navbar-nav ms-auto">
+            <li class="nav-item">
+              <a class="nav-link active" href="#report">Report Analyzer</a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="#chat">Health Chat</a>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+
+    <main class="container py-4 py-lg-5">
+      <header class="mb-4">
+        <h1 class="h3 text-secondary">Prototype workspace</h1>
+        <p class="text-muted mb-0">
+          Upload a lab report image or PDF for a patient-friendly readout, or chat with the assistant
+          for general health information—not a substitute for your clinician.
+        </p>
+      </header>
+
+      <section id="report" class="mb-5">
+        <h2 class="h4 mb-3">Report Analyzer</h2>
+        <div class="row g-4">
+          <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+              <div class="card-body">
+                <label class="form-label fw-medium">Upload image or PDF</label>
+                <div
+                  id="dropZone"
+                  class="border border-2 border-dashed rounded-3 p-4 text-center text-muted mb-3 drop-zone"
+                >
+                  <p class="mb-2">Drag and drop here, or</p>
+                  <input type="file" id="fileInput" class="d-none" accept="image/*,.pdf,application/pdf" />
+                  <button type="button" class="btn btn-outline-primary btn-sm" id="browseBtn">Browse files</button>
+                  <p class="small mt-2 mb-0" id="fileName">No file selected</p>
+                </div>
+                <button type="button" class="btn btn-primary w-100" id="analyzeBtn" disabled>Analyze report</button>
+                <p class="small text-muted mt-2 mb-0">
+                  Text is extracted locally with Tesseract; summaries are generated with Google Gemini.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100 position-relative" id="resultsCard">
+              <div class="card-header bg-white border-bottom-0 pt-3">
+                <h3 class="h5 mb-0">Analysis results</h3>
+              </div>
+              <div class="card-body">
+                <div id="reportPlaceholder" class="text-muted">
+                  Results will appear here after you run an analysis.
+                </div>
+                <div id="reportError" class="alert alert-danger d-none" role="alert"></div>
+                <div id="reportContent" class="d-none">
+                  <p class="lead" id="summaryText"></p>
+                  <div id="abnormalitiesBlock" class="mb-4 d-none">
+                    <h4 class="h6 text-warning">Possible abnormalities / follow-ups</h4>
+                    <ul class="mb-0" id="abnormalitiesList"></ul>
+                  </div>
+                  <h4 class="h6">Values from the report</h4>
+                  <div class="table-responsive">
+                    <table class="table table-sm table-striped align-middle" id="testsTable">
+                      <thead>
+                        <tr>
+                          <th scope="col">Test name</th>
+                          <th scope="col">Result</th>
+                          <th scope="col">Reference range</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                  <details class="mt-3">
+                    <summary class="text-muted small">OCR preview (first 500 chars)</summary>
+                    <pre class="small bg-body-secondary p-2 rounded mt-2 mb-0" id="ocrPreview"></pre>
+                  </details>
+                </div>
+              </div>
+              <div id="reportLoading" class="loading-overlay d-none" aria-live="polite">
+                <div class="text-center">
+                  <div class="spinner-border text-primary mb-2" role="status">
+                    <span class="visually-hidden">Processing</span>
+                  </div>
+                  <div class="fw-medium text-primary">Processing…</div>
+                  <div class="small text-muted">OCR and Gemini are working on your document</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="chat" class="pb-5">
+        <h2 class="h4 mb-3">Health chat</h2>
+        <div class="card border-0 shadow-sm">
+          <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <span class="fw-medium">General health questions &amp; report follow-ups</span>
+            <span class="badge text-bg-secondary">Gemini</span>
+          </div>
+          <p id="chatReportHint" class="d-none small text-primary px-3 pt-2 mb-0 border-bottom bg-white"></p>
+          <div class="card-body p-0">
+            <div id="chatWindow" class="chat-window px-3 py-3"></div>
+            <div class="border-top bg-light p-3">
+              <div id="chatError" class="alert alert-danger py-2 d-none small mb-2" role="alert"></div>
+              <form id="chatForm" class="d-flex gap-2 align-items-end">
+                <div class="flex-grow-1">
+                  <label for="chatInput" class="visually-hidden">Message</label>
+                  <textarea
+                    id="chatInput"
+                    class="form-control"
+                    rows="2"
+                    placeholder="Ask a health question, or ask about your analyzed report…"
+                    required
+                  ></textarea>
+                </div>
+                <div class="d-flex flex-column gap-2">
+                  <button type="submit" class="btn btn-primary" id="chatSendBtn">Send</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <div id="chatLoadingBar" class="px-3 pb-2 d-none">
+            <div class="d-flex align-items-center gap-2 text-primary small">
+              <div class="spinner-border spinner-border-sm" role="status">
+                <span class="visually-hidden">Loading</span>
+              </div>
+              <span>Thinking…</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="border-top py-3 mt-auto bg-white">
+      <div class="container small text-muted text-center">
+        ClinicaSense is a prototype for education and demonstration. It does not provide medical advice or store PHI by
+        default—run locally and keep API keys private.
+      </div>
+    </footer>
+
+    <script
+      src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+      integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+      crossorigin="anonymous"
+    ></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  </body>
+</html>
