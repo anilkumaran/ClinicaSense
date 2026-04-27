@@ -10,10 +10,10 @@
   const reportContent = document.getElementById("reportContent");
   const summaryText = document.getElementById("summaryText");
   const abnormalitiesBlock = document.getElementById("abnormalitiesBlock");
+  const abnormalitiesHeading = document.getElementById("abnormalitiesHeading");
   const abnormalitiesList = document.getElementById("abnormalitiesList");
+  const goodHealthBlurb = document.getElementById("goodHealthBlurb");
   const testsTableBody = document.querySelector("#testsTable tbody");
-  const ocrPreview = document.getElementById("ocrPreview");
-
   const chatWindow = document.getElementById("chatWindow");
   const chatForm = document.getElementById("chatForm");
   const chatInput = document.getElementById("chatInput");
@@ -25,6 +25,7 @@
 
   const SS_KEY_CTX = "clinicasense_report_context";
   const SS_KEY_RK = "clinicasense_report_key";
+  const ANALYZE_BTN_LABEL = "🔬 Analyze report";
 
   let selectedFile = null;
   /** @type {{ role: string, content: string }[]} */
@@ -62,9 +63,25 @@
 
   restoreReportSession();
 
+  function syncNavActive() {
+    const hash = (window.location.hash || "#report").split("?")[0];
+    document.querySelectorAll("#navMain .nav-link").forEach((a) => {
+      const href = a.getAttribute("href") || "";
+      a.classList.toggle("active", href === hash);
+    });
+  }
+  window.addEventListener("hashchange", syncNavActive);
+  syncNavActive();
+
   function setReportLoading(on) {
     reportLoading.classList.toggle("d-none", !on);
     analyzeBtn.disabled = on || !selectedFile;
+    if (on) {
+      analyzeBtn.innerHTML =
+        '<span class="spinner-border spinner-border-sm me-2 align-middle" role="status" aria-hidden="true"></span><span class="align-middle">Analyzing…</span>';
+    } else {
+      analyzeBtn.textContent = ANALYZE_BTN_LABEL;
+    }
   }
 
   function showReportError(msg) {
@@ -80,9 +97,27 @@
   }
 
   function setSelectedFile(file) {
-    selectedFile = file || null;
-    fileName.textContent = file ? file.name : "No file selected";
-    analyzeBtn.disabled = !selectedFile;
+    const f = file || null;
+    if (!f) {
+      selectedFile = null;
+      fileName.textContent = "No file selected";
+      analyzeBtn.disabled = true;
+      return;
+    }
+
+    const name = String(f.name || "").toLowerCase();
+    const mime = String(f.type || "").toLowerCase();
+    const isPdf = name.endsWith(".pdf") || mime.includes("pdf");
+    if (!isPdf) {
+      selectedFile = null;
+      fileName.textContent = "Images are coming soon — please upload a PDF for now.";
+      analyzeBtn.disabled = true;
+      return;
+    }
+
+    selectedFile = f;
+    fileName.textContent = f.name;
+    analyzeBtn.disabled = false;
   }
 
   browseBtn.addEventListener("click", () => fileInput.click());
@@ -136,15 +171,36 @@
       summaryText.textContent = data.summary || "";
       abnormalitiesList.innerHTML = "";
       const abs = Array.isArray(data.abnormalities) ? data.abnormalities : [];
+      abnormalitiesBlock.classList.remove("d-none");
+      if (goodHealthBlurb) {
+        goodHealthBlurb.classList.add("d-none");
+        goodHealthBlurb.textContent = "";
+      }
+      abnormalitiesList.classList.remove("d-none");
+      if (abnormalitiesHeading) {
+        abnormalitiesHeading.classList.remove("report-section-heading--good");
+      }
+
       if (abs.length) {
-        abnormalitiesBlock.classList.remove("d-none");
+        if (abnormalitiesHeading) {
+          abnormalitiesHeading.textContent = "⚠️ Possible abnormalities / follow-ups";
+        }
         abs.forEach((item) => {
           const li = document.createElement("li");
           li.textContent = item;
           abnormalitiesList.appendChild(li);
         });
       } else {
-        abnormalitiesBlock.classList.add("d-none");
+        if (abnormalitiesHeading) {
+          abnormalitiesHeading.textContent = "Looking good on this report";
+          abnormalitiesHeading.classList.add("report-section-heading--good");
+        }
+        abnormalitiesList.classList.add("d-none");
+        if (goodHealthBlurb) {
+          goodHealthBlurb.textContent =
+            "Based on the values and reference ranges shown here, nothing clearly falls outside the expected limits. That is encouraging. Only your clinician can interpret labs with your full history—bring questions to your next visit.";
+          goodHealthBlurb.classList.remove("d-none");
+        }
       }
 
       testsTableBody.innerHTML = "";
@@ -160,12 +216,11 @@
           tr.innerHTML = `
             <td>${escapeHtml(t.test_name || "")}</td>
             <td>${escapeHtml(t.result || "")}</td>
-            <td>${escapeHtml(t.reference_range || "")}</td>`;
+            <td class="align-top">${referenceRangeCellHtml(t)}</td>`;
           testsTableBody.appendChild(tr);
         });
       }
 
-      ocrPreview.textContent = (data.ocr_preview || "").slice(0, 500);
       reportContent.classList.remove("d-none");
 
       lastReportKey = data.report_key || null;
@@ -190,7 +245,7 @@
     if (lastReportContext || lastReportKey) {
       chatReportHint.classList.remove("d-none");
       chatReportHint.textContent =
-        "For general topics, leave the checkbox off. Check it only when your message is about the report you analyzed.";
+        "💡 Tip: For general topics, leave the checkbox off. Check it only when your message is about the report you analyzed.";
     } else {
       chatReportHint.classList.add("d-none");
     }
@@ -203,6 +258,49 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
+
+  /** @param {{ reference_range?: string, reference_range_source?: string }} t */
+  function referenceRangeCellHtml(t) {
+    const range = (t.reference_range || "").trim();
+    const src = String(t.reference_range_source || "report").toLowerCase();
+    const isEstimate = src === "clinicasense_estimate";
+    const rangeHtml = range
+      ? `<span class="d-block">${escapeHtml(range)}</span>`
+      : '<span class="d-block text-muted">Not stated on report</span>';
+    if (!isEstimate) {
+      return rangeHtml;
+    }
+    const badge =
+      '<span class="badge text-bg-info mt-1">ClinicaSense estimate — not from your report</span>';
+    return `${rangeHtml}<span class="d-block small">${badge}</span>`;
+  }
+
+  function clearUserDraftBubble() {
+    const d = document.getElementById("chatUserDraft");
+    if (d) d.remove();
+  }
+
+  function syncUserDraftFromInput() {
+    clearUserDraftBubble();
+    const raw = chatInput.value;
+    if (!raw.trim()) return;
+    const wrap = document.createElement("div");
+    wrap.id = "chatUserDraft";
+    wrap.className = "chat-bubble user chat-user-draft";
+    wrap.setAttribute("aria-hidden", "true");
+    const meta = document.createElement("div");
+    meta.className = "chat-meta";
+    meta.textContent = "You";
+    const body = document.createElement("div");
+    body.className = "bubble-body";
+    body.textContent = raw;
+    wrap.appendChild(meta);
+    wrap.appendChild(body);
+    chatWindow.appendChild(wrap);
+    chatWindow.scrollTop = chatWindow.scrollHeight;
+  }
+
+  chatInput.addEventListener("input", syncUserDraftFromInput);
 
   function appendBubble(role, content) {
     const wrap = document.createElement("div");
@@ -226,8 +324,10 @@
 
     chatError.classList.add("d-none");
     chatError.textContent = "";
+    clearUserDraftBubble();
     appendBubble("user", text);
     chatInput.value = "";
+    syncUserDraftFromInput();
     chatSendBtn.disabled = true;
     chatLoadingBar.classList.remove("d-none");
 

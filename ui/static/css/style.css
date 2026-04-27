@@ -1,3 +1,145 @@
+/* Anchor scroll lands below sticky navbar */
+html {
+  scroll-padding-top: 5rem;
+}
+
+/* Friendly, readable UI font + emoji-capable fallbacks */
+body {
+  font-family: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", sans-serif;
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cs-subtitle {
+  color: #334155;
+  font-size: 1.03rem;
+  line-height: 1.5;
+  font-weight: 600;
+  max-width: 64rem;
+}
+
+/* Sticky top bar + larger title; emoji reads on blue */
+.cs-navbar {
+  z-index: 1030;
+}
+
+.cs-navbar-brand {
+  font-size: 1.55rem !important;
+  letter-spacing: -0.02em;
+}
+
+.brand-emoji {
+  font-size: 1.35em;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.26);
+  border-radius: 0.45rem;
+  padding: 0.12em 0.35em;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.navbar-nav .nav-link {
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.85rem !important;
+  margin: 0 0.12rem;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.navbar-nav .nav-link:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.navbar-nav .nav-link.active {
+  background: rgba(255, 255, 255, 0.32);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+/* Page sections: give each major block a subtle tinted background */
+.cs-section {
+  border-radius: 1rem;
+  padding: 1.2rem 1.2rem 1.3rem;
+  border: 1px solid rgba(13, 110, 253, 0.18);
+  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.06);
+  position: relative;
+  overflow: hidden;
+}
+
+.cs-section--report {
+  background: linear-gradient(180deg, rgba(13, 110, 253, 0.14) 0%, rgba(255, 255, 255, 0.96) 48%, #ffffff 100%);
+  border-left: 6px solid rgba(13, 110, 253, 0.55);
+}
+
+.cs-section--chat {
+  background: linear-gradient(180deg, rgba(25, 135, 84, 0.14) 0%, rgba(255, 255, 255, 0.96) 48%, #ffffff 100%);
+  border-left: 6px solid rgba(25, 135, 84, 0.55);
+}
+
+.cs-section--why {
+  background: linear-gradient(180deg, rgba(255, 193, 7, 0.18) 0%, rgba(255, 248, 230, 0.92) 55%, #ffffff 100%);
+  border-color: rgba(255, 193, 7, 0.30);
+  border-left: 6px solid rgba(255, 193, 7, 0.55);
+}
+
+/* Subtle highlight sheen to make sections pop */
+.cs-section::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(1200px 420px at 20% -10%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 55%);
+  pointer-events: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.navbar-brand {
+  font-weight: 700;
+}
+
+small,
+.form-text,
+.text-muted {
+  font-weight: 500;
+}
+
+/* Strong blue strip for report subheads (does not depend on Bootstrap subtle utilities) */
+.report-section-heading {
+  color: #0d6efd;
+  background: linear-gradient(90deg, rgba(13, 110, 253, 0.22) 0%, rgba(13, 110, 253, 0.08) 100%);
+  border-left: 4px solid #0d6efd;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.375rem;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+/* When all values look in-range — positive framing */
+.report-section-heading--good {
+  color: #146c43;
+  background: linear-gradient(90deg, rgba(25, 135, 84, 0.2) 0%, rgba(25, 135, 84, 0.08) 100%);
+  border-left-color: #198754;
+}
+
+#goodHealthBlurb {
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: #2c3e50;
+  padding-top: 0.25rem;
+}
+
+/* Reference column: ranges copied from the lab sheet */
+.badge-ref-report {
+  background: linear-gradient(180deg, #e8f2ff 0%, #cfe2ff 100%);
+  color: #052c65;
+  border: 1px solid #6ea8fe !important;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(13, 110, 253, 0.18);
+}
+
 .drop-zone {
   background: var(--bs-body-bg);
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -20,10 +162,58 @@
 }
 
 .chat-window {
-  min-height: 280px;
+  min-height: 0;
   max-height: 420px;
   overflow-y: auto;
-  background: linear-gradient(180deg, #f8f9fa 0%, #fff 40%);
+  background: #f8fafc;
+}
+
+/* Live preview of the message you are typing (cleared on send) */
+.chat-user-draft {
+  opacity: 0.82;
+  border: 2px dashed rgba(13, 110, 253, 0.45) !important;
+}
+
+/* Highlighted “type here” zone */
+.chat-composer-wrap {
+  background: linear-gradient(180deg, #e8f1ff 0%, #f0f6ff 55%, #fafdff 100%);
+  border-top: 3px solid #0d6efd;
+  box-shadow: 0 -4px 14px rgba(13, 110, 253, 0.08);
+}
+
+.chat-composer-wrap .form-check-label {
+  font-weight: 600;
+  color: #2c3e50;
+}
+
+.chat-composer-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #0d6efd;
+  letter-spacing: 0.02em;
+}
+
+/* Muted placeholder; native behavior hides it as soon as the user types */
+.chat-input {
+  border: 2px solid #6ea8fe;
+  background: #fff;
+  font-weight: 500;
+  line-height: 1.5;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chat-input:focus {
+  border-color: #0d6efd;
+  box-shadow: 0 0 0 0.22rem rgba(13, 110, 253, 0.2);
+  background: #fff;
+}
+
+.chat-input::placeholder {
+  color: #9aa9b8;
+  opacity: 1;
+  font-size: 0.9rem;
+  font-style: italic;
+  font-weight: 500;
 }
 
 .chat-bubble {
@@ -32,7 +222,8 @@
   padding: 0.65rem 0.9rem;
   margin-bottom: 0.75rem;
   font-size: 0.95rem;
-  line-height: 1.45;
+  line-height: 1.55;
+  font-weight: 500;
 }
 
 .chat-bubble.user {
@@ -47,12 +238,37 @@
   border: 1px solid #e9ecef;
 }
 
+/* Sender name — left inside each bubble, plain caption (no chip / button look) */
 .chat-meta {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #6c757d;
-  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  text-align: left;
+  margin: 0 0 0.2rem 0;
+  padding: 0;
+  line-height: 1.35;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 1;
+}
+
+.chat-bubble.user .chat-meta {
+  color: #0d6efd;
+}
+
+.chat-bubble.model .chat-meta {
+  color: #2d62c7;
+}
+
+.chat-user-draft .chat-meta {
+  opacity: 1;
+  color: #0d6efd;
 }
 
 /* Readable multi-paragraph model output */

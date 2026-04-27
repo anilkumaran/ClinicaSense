@@ -1,9 +1,9 @@
 """
-ClinicaSense — Flask API for report OCR + Gemini analysis and health chatbot.
+ClinicaSense — Flask API for report OCR + LLM analysis and health chatbot.
 Serves the SPA from ../ui and JSON endpoints under /api/*.
 
-Gemini: same stack as AdPulseAI — `google-genai` + default model `gemini-2.5-flash`.
-If Gemini errors or `GEMINI_API_KEY` is missing, falls back to local Ollama when enabled (see `OLLAMA_AUTO_FALLBACK`).
+Backend order is configured with LLM_PRIORITY (default: ollama,gemini). Each backend uses its model env vars
+(GEMINI_MODEL, OLLAMA_MODEL). Add new names to _KNOWN_LLM_BACKENDS and branch logic when extending.
 """
 
 from __future__ import annotations
@@ -38,6 +38,18 @@ app = Flask(
     template_folder=_UI_DIR,
 )
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB uploads
+# Avoid stale HTML/CSS/JS when iterating on the UI (browser aggressive caching).
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+
+
+@app.after_request
+def _no_store_for_ui_assets(response):
+    path = request.path
+    if path == "/" or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
 
 # Same default as AdPulseAI services/llm_service.py (GEMINI_MODEL_NAME)
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
@@ -45,9 +57,25 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 OLLAMA_HOST = (os.environ.get("OLLAMA_HOST") or "").strip() or None
 OLLAMA_TIMEOUT_SEC = float(os.environ.get("OLLAMA_TIMEOUT_SEC", "180"))
 
+# Extensible: add keys here and handle them in _run_analyze_backends / _run_chat_backends.
+_KNOWN_LLM_BACKENDS = frozenset({"ollama", "gemini"})
+
+
+def _llm_priority() -> list[str]:
+    """Order in which to try LLM backends (from LLM_PRIORITY). Default: Ollama first, then Gemini."""
+    raw = (os.environ.get("LLM_PRIORITY") or "ollama,gemini").strip().lower()
+    order: list[str] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        p = part.strip().lower()
+        if p in _KNOWN_LLM_BACKENDS and p not in seen:
+            order.append(p)
+            seen.add(p)
+    return order if order else ["ollama", "gemini"]
+
 
 def _ollama_auto_fallback_enabled() -> bool:
-    """When True (default), try Ollama after Gemini fails using OLLAMA_MODEL or llama3.2."""
+    """Deprecated for ordering: use LLM_PRIORITY. Kept for health / backward compat."""
     raw = (os.environ.get("OLLAMA_AUTO_FALLBACK", "1") or "").strip().lower()
     return raw not in ("0", "false", "no", "off")
 
@@ -56,10 +84,11 @@ def _ollama_model_name() -> str:
     return (os.environ.get("OLLAMA_MODEL") or "llama3.2").strip()
 
 
-def _ollama_should_try() -> bool:
-    if _ollama_auto_fallback_enabled():
-        return True
-    return bool((os.environ.get("OLLAMA_MODEL") or "").strip())
+def _ollama_enabled() -> bool:
+    """When False, skip Ollama entirely (OLLAMA_ENABLED=0)."""
+    raw = (os.environ.get("OLLAMA_ENABLED") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
 
 _gemini_client: genai.Client | None = None
 
@@ -76,6 +105,10 @@ REPORT_JSON_SCHEMA: dict = {
                     "test_name": {"type": "string"},
                     "result": {"type": "string"},
                     "reference_range": {"type": "string"},
+                    "reference_range_source": {
+                        "type": "string",
+                        "enum": ["report", "clinicasense_estimate"],
+                    },
                 },
                 "required": ["test_name", "result", "reference_range"],
             },
@@ -92,7 +125,8 @@ Stay factual, avoid definitive diagnoses from limited information, and cite unce
 For general medical questions (symptoms, conditions, definitions) with no personal lab data in this thread, answer from general medical knowledge only. Do not invent or interpret lab values the user did not provide in this conversation."""
 
 MEDICAL_CHAT_REPORT_SUFFIX = """
-When this thread includes a user message with ---- REPORT ANALYSIS ---- JSON from the user's ClinicaSense upload (and the following model acknowledgment), the user chose to ask about that report. Then you MUST use that JSON for questions about their results, "above", "this report", or their overall picture—never claim the report was not received. Stay within that JSON plus general medical education; do not invent numbers beyond it."""
+When this thread includes a user message with ---- REPORT ANALYSIS ---- JSON from the user's ClinicaSense upload (and the following model acknowledgment), the user chose to ask about that report. Then you MUST use that JSON for questions about their results, "above", "this report", or their overall picture—never claim the report was not received. Stay within that JSON plus general medical education; do not invent numbers beyond it.
+Each test row may include reference_range_source: use "report" ranges as from their lab; treat "clinicasense_estimate" as approximate typical intervals added when the lab omitted a range—not a substitute for their lab's printed reference."""
 
 CHAT_OUTPUT_STYLE = """
 How to write every reply (important for readability):
@@ -116,6 +150,33 @@ REPORT_CONTEXT_MAX_TESTS = 150
 REPORT_CONTEXT_MAX_STRING = 2_000
 
 
+def _normalize_test_rows(tests: object) -> list[dict]:
+    """Ensure each test row includes reference_range_source: report | clinicasense_estimate."""
+    if not isinstance(tests, list):
+        return []
+    out: list[dict] = []
+    for t in tests[:REPORT_CONTEXT_MAX_TESTS]:
+        if not isinstance(t, dict):
+            continue
+        test_name = str(t.get("test_name", ""))[:REPORT_CONTEXT_MAX_STRING]
+        result = str(t.get("result", ""))[:REPORT_CONTEXT_MAX_STRING]
+        reference_range = str(t.get("reference_range", ""))[:REPORT_CONTEXT_MAX_STRING]
+        raw_src = t.get("reference_range_source")
+        if isinstance(raw_src, str) and raw_src.strip().lower() == "clinicasense_estimate":
+            source = "clinicasense_estimate"
+        else:
+            source = "report"
+        out.append(
+            {
+                "test_name": test_name,
+                "result": result,
+                "reference_range": reference_range,
+                "reference_range_source": source,
+            }
+        )
+    return out
+
+
 def _sanitize_report_context(raw: object) -> dict | None:
     """Validate optional client-provided report snapshot for chat; return None if empty/invalid."""
     if not isinstance(raw, dict):
@@ -134,19 +195,7 @@ def _sanitize_report_context(raw: object) -> dict | None:
             out_ab.append(x.strip()[:REPORT_CONTEXT_MAX_STRING])
 
     tests = raw.get("tests")
-    if not isinstance(tests, list):
-        tests = []
-    out_tests: list[dict] = []
-    for t in tests[:REPORT_CONTEXT_MAX_TESTS]:
-        if not isinstance(t, dict):
-            continue
-        out_tests.append(
-            {
-                "test_name": str(t.get("test_name", ""))[:REPORT_CONTEXT_MAX_STRING],
-                "result": str(t.get("result", ""))[:REPORT_CONTEXT_MAX_STRING],
-                "reference_range": str(t.get("reference_range", ""))[:REPORT_CONTEXT_MAX_STRING],
-            }
-        )
+    out_tests = _normalize_test_rows(tests if isinstance(tests, list) else [])
 
     ocr = raw.get("ocr_preview")
     if not isinstance(ocr, str):
@@ -233,21 +282,35 @@ REPORT_ANALYSIS_PROMPT = """You receive raw OCR text extracted from a medical la
 
 Return JSON matching the provided schema (response format is enforced).
 
+Abbreviations and names (apply everywhere below):
+- Lab reports use many abbreviations (e.g. WBC, RBC, Hgb, PLT, ALT, AST, TSH, HbA1c, eGFR, INR). Whenever you mention a test or concept that has a common abbreviation, include BOTH the readable name and the abbreviation in the same phrase.
+- Preferred patterns (pick one per mention): "white blood cells (WBC)", "WBC — white blood cell count", or "hemoglobin (Hgb)". Use the abbreviation that appears in the OCR when possible, but always add the expanded plain-language name if the OCR is abbreviation-only.
+- For panel or section titles in the summary (e.g. CBC, BMP, CMP, LFTs), spell them out once nearby: e.g. "complete blood count (CBC)".
+
 Field "summary" (string, patient-facing):
 - Write as if speaking to the person who had the test: warm, calm, plain English (about 8th–10th grade reading level).
 - Open with one or two sentences on what kind of report this is and the big picture in everyday words.
 - Then 2–3 short paragraphs with a blank line between each (use real line breaks in the summary string so it is easy to read on screen).
-- In each paragraph, keep sentences fairly short. Avoid lab jargon unless you briefly explain it in parentheses.
+- In each paragraph, keep sentences fairly short. Follow the abbreviation rules above so no unexplained letter codes remain.
+- If the extracted values appear to fall within the stated reference ranges and nothing concerning stands out, say so clearly in plain language (e.g. that things look normal or reassuring on this read-through). This is not a diagnosis—still encourage follow-up with their clinician.
 - If something is uncertain or OCR is noisy, say so honestly. End with a gentle reminder to discuss with their clinician for decisions.
 - Do not use markdown (#, **, tables); plain sentences only inside the JSON string.
 
-Field "abnormalities": short bullet-style strings (each one line, easy to read)—only what may be outside typical ranges or worth asking a doctor about; use [] if none are clear.
+Field "abnormalities": short bullet-style strings (each one line, easy to read)—only items that may be outside typical ranges, borderline in a way that matters, or worth asking a doctor about.
+- Use [] when everything appears within the reported reference ranges and there is no specific concern to flag. Do not invent problems when values look in range.
+- Each non-empty line should name the test with abbreviation + expansion when applicable (e.g. "Alanine aminotransferase (ALT) appears above the stated reference range.").
 
-Field "tests": rows with test_name, result, reference_range (use "" for reference_range when not in the text). Use clear, human-readable test names.
+Field "tests": each row has test_name, result, reference_range, and reference_range_source.
+- For "test_name", always use a string that includes the full common name and the usual abbreviation when one exists, in this shape: "Full name (ABBREV)" (example: "Thyroid-stimulating hormone (TSH)"). If the OCR shows only an obscure abbreviation you can expand, use "ABBREV — full name". If no standard abbreviation exists, use the clearest full name only.
+- For "reference_range": use the lab's printed range when it appears in the OCR for that row (units included when known). Use "" only if there is truly no range and you cannot responsibly estimate.
+- For "reference_range_source":
+  * Use "report" when the reference_range text is taken from (or clearly implied only by) the OCR/lab report.
+  * Use "clinicasense_estimate" when you supply a typical adult reference interval because the report omitted it or OCR lost it. Base estimates on common laboratory medicine references; state units; keep the string concise. These are educational approximations—real labs and populations vary.
+- Every row MUST set reference_range_source correctly. Never label a guessed range as "report".
 
 Rules:
 - If OCR is too garbled to trust, say that clearly in summary, use [] for abnormalities and tests.
-- Do not invent numbers; only use values that reasonably appear in the OCR text."""
+- Do not invent patient result values; "result" must reflect numbers or text that reasonably appear in the OCR for that test. Supplying a missing reference interval is allowed when marked with reference_range_source "clinicasense_estimate"."""
 
 
 def get_gemini_client() -> genai.Client:
@@ -280,7 +343,8 @@ def _ollama_analyze_report(ocr_text: str) -> tuple[dict, str]:
         f"{REPORT_ANALYSIS_PROMPT}\n\n--- OCR START ---\n{ocr_text}\n--- OCR END ---\n\n"
         "Respond with ONLY a single JSON object (no markdown fences, no commentary). "
         'Keys: "summary" (string), "abnormalities" (array of strings), "tests" (array of '
-        'objects with "test_name", "result", "reference_range" strings).'
+        'objects with "test_name", "result", "reference_range", "reference_range_source" '
+        '("report" or "clinicasense_estimate") strings).'
     )
     client = _ollama_client()
     try:
@@ -384,12 +448,23 @@ def extract_text_from_upload(file_storage) -> tuple[str, str]:
     if name.endswith(".pdf") or "pdf" in mime:
         return extract_text_from_pdf(raw), "pdf"
 
+    # Images are intentionally disabled for now (future feature).
+    return "", "image_future"
+
     try:
         img = Image.open(io.BytesIO(raw))
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
-        return ocr_image(img), "image"
-    except Exception:
+        try:
+            return ocr_image(img), "image"
+        except Exception as exc:  # noqa: BLE001
+            # Common local setup issue: tesseract binary not installed / not on PATH.
+            if exc.__class__.__name__ == "TesseractNotFoundError":
+                return "", "tesseract_missing"
+            app.logger.warning("OCR failed for image upload (%s): %s", name or mime or "image", exc)
+            return "", "ocr_error"
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("Unsupported upload (name=%s mime=%s): %s", name, mime, exc)
         return "", "unsupported"
 
 
@@ -432,10 +507,12 @@ def health():
     return jsonify(
         {
             "status": "ok",
-            "model": GEMINI_MODEL,
+            "llm_priority": _llm_priority(),
+            "gemini_model": GEMINI_MODEL,
             "gemini_configured": _gemini_configured(),
+            "ollama_model": _ollama_model_name(),
+            "ollama_enabled": _ollama_enabled(),
             "ollama_auto_fallback": _ollama_auto_fallback_enabled(),
-            "ollama_model": _ollama_model_name() if _ollama_should_try() else None,
         }
     )
 
@@ -449,8 +526,9 @@ def _analysis_response_payload(
     source: str,
     report_key: str,
     cached: bool,
-    llm: str = "gemini",
+    llm: str = "ollama",
 ) -> dict:
+    llm_model = GEMINI_MODEL if llm == "gemini" else _ollama_model_name()
     return {
         "summary": summary,
         "abnormalities": abnormalities,
@@ -460,7 +538,39 @@ def _analysis_response_payload(
         "report_key": report_key,
         "cached": cached,
         "llm": llm,
+        "llm_model": llm_model,
     }
+
+
+def _analyze_try_gemini(ocr_text: str) -> tuple[dict | None, str, BaseException | None]:
+    raw = ""
+    try:
+        client = get_gemini_client()
+        user_content = f"{REPORT_ANALYSIS_PROMPT}\n\n--- OCR START ---\n{ocr_text}\n--- OCR END ---"
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=user_content,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_json_schema=REPORT_JSON_SCHEMA,
+            ),
+        )
+        raw = (response.text or "").strip()
+        return parse_json_response(raw), raw, None
+    except json.JSONDecodeError as exc:
+        return None, raw, exc
+    except (genai_errors.ClientError, genai_errors.ServerError) as exc:
+        return None, raw, exc
+    except Exception as exc:  # noqa: BLE001
+        return None, raw, exc
+
+
+def _analyze_try_ollama(ocr_text: str) -> tuple[dict | None, str, BaseException | None]:
+    try:
+        payload, raw = _ollama_analyze_report(ocr_text)
+        return payload, raw, None
+    except Exception as exc:  # noqa: BLE001
+        return None, "", exc
 
 
 @app.route("/api/analyze-report", methods=["POST"])
@@ -498,7 +608,13 @@ def analyze_report():
             rk = cached.get("report_key") or report_key
             if not isinstance(rk, str):
                 rk = report_key
-            llm_cached = cached.get("llm") if isinstance(cached.get("llm"), str) else "gemini"
+            llm_cached = cached.get("llm") if isinstance(cached.get("llm"), str) else "ollama"
+            tests = _normalize_test_rows(tests)
+            app.logger.info(
+                "analyze-report: served from cache report_key=%s stored_llm=%s",
+                _report_cache_key(rk),
+                llm_cached,
+            )
             return jsonify(
                 _analysis_response_payload(
                     summary=summary,
@@ -523,9 +639,45 @@ def analyze_report():
         return jsonify({"error": f"Could not read file: {exc!s}"}), 400
 
     if not ocr_text.strip():
+        app.logger.warning(
+            "analyze-report: no extracted text (source=%s name=%s mime=%s)",
+            source,
+            getattr(f, "filename", None),
+            getattr(f, "mimetype", None),
+        )
+        if source == "unsupported":
+            msg = (
+                "This file type could not be read as a PDF or image. Try uploading a PNG/JPG, or a PDF. "
+                "Some formats like HEIC may not be supported by your local image libraries."
+            )
+        elif source == "image_future":
+            msg = "Image upload is a planned future feature. For now, please upload a PDF."
+        elif source == "tesseract_missing":
+            msg = (
+                "OCR is not available because the Tesseract binary was not found on this machine. "
+                "Install it and try again (macOS: `brew install tesseract`)."
+            )
+        elif source == "image":
+            msg = (
+                "No text could be extracted from this image. Make sure Tesseract is installed and available on your "
+                "system (macOS: `brew install tesseract`), and try a clearer image (higher resolution, good contrast, "
+                "no blur)."
+            )
+        elif source == "ocr_error":
+            msg = (
+                "OCR failed on this image. Ensure Tesseract is installed (macOS: `brew install tesseract`) and try a "
+                "clearer PNG/JPG. If the issue persists, try a different image export (some PNGs can be malformed)."
+            )
+        elif source == "pdf":
+            msg = (
+                "No text could be extracted from this PDF. If it's a scanned PDF, try a clearer scan or ensure OCR "
+                "is enabled (Tesseract must be installed for scanned PDFs)."
+            )
+        else:
+            msg = "No text could be extracted. Try a clearer scan or a PDF with selectable text."
         return jsonify(
             {
-                "error": "No text could be extracted. Try a clearer scan or a PDF with selectable text.",
+                "error": msg,
                 "ocr_preview": "",
                 "source": source,
             }
@@ -534,45 +686,46 @@ def analyze_report():
     preview = ocr_text.strip()[:2000]
     raw = ""
     payload: dict | None = None
-    gemini_error: BaseException | None = None
-    ollama_error: BaseException | None = None
     llm_backend = "gemini"
+    errors_by_backend: dict[str, BaseException] = {}
+    json_decode_err: json.JSONDecodeError | None = None
 
-    if _gemini_configured():
-        try:
-            client = get_gemini_client()
-            user_content = f"{REPORT_ANALYSIS_PROMPT}\n\n--- OCR START ---\n{ocr_text}\n--- OCR END ---"
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=user_content,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_json_schema=REPORT_JSON_SCHEMA,
-                ),
-            )
-            raw = (response.text or "").strip()
-            payload = parse_json_response(raw)
-        except json.JSONDecodeError as exc:
-            gemini_error = exc
-            payload = None
-        except (genai_errors.ClientError, genai_errors.ServerError) as exc:
-            gemini_error = exc
-            payload = None
-        except Exception as exc:  # noqa: BLE001
-            gemini_error = exc
-            payload = None
-
-    if payload is None and _ollama_should_try():
-        try:
-            payload, raw = _ollama_analyze_report(ocr_text)
-            llm_backend = "ollama"
-            gemini_error = None
-        except Exception as exc:  # noqa: BLE001
-            ollama_error = exc
-            payload = None
+    for backend in _llm_priority():
+        if backend == "ollama":
+            if not _ollama_enabled():
+                continue
+            pl, rw, err = _analyze_try_ollama(ocr_text)
+            if err is None and pl is not None:
+                payload, raw, llm_backend = pl, rw, "ollama"
+                app.logger.info(
+                    "analyze-report: response from Ollama model=%s report_key=%s",
+                    _ollama_model_name(),
+                    report_key,
+                )
+                break
+            if err is not None:
+                errors_by_backend["ollama"] = err
+                app.logger.warning("analyze-report: Ollama failed (%s)", err)
+        elif backend == "gemini":
+            if not _gemini_configured():
+                continue
+            pl, rw, err = _analyze_try_gemini(ocr_text)
+            if err is not None and isinstance(err, json.JSONDecodeError):
+                json_decode_err = err
+            if err is None and pl is not None:
+                payload, raw, llm_backend = pl, rw, "gemini"
+                app.logger.info(
+                    "analyze-report: response from Gemini model=%s report_key=%s",
+                    GEMINI_MODEL,
+                    report_key,
+                )
+                break
+            if err is not None:
+                errors_by_backend["gemini"] = err
+                app.logger.warning("analyze-report: Gemini failed (%s)", err)
 
     if payload is None:
-        if isinstance(gemini_error, json.JSONDecodeError):
+        if json_decode_err is not None:
             return jsonify(
                 {
                     "error": "The model returned invalid JSON. Try again or use a clearer document.",
@@ -581,17 +734,18 @@ def analyze_report():
                 }
             ), 502
         errs: list[str] = []
-        if gemini_error is not None:
-            if isinstance(gemini_error, (genai_errors.ClientError, genai_errors.ServerError)):
-                errs.append(_gemini_error_message(gemini_error))
+        if "gemini" in errors_by_backend:
+            ge = errors_by_backend["gemini"]
+            if isinstance(ge, (genai_errors.ClientError, genai_errors.ServerError)):
+                errs.append(_gemini_error_message(ge))
             else:
-                errs.append(str(gemini_error))
-        if ollama_error is not None:
-            errs.append(f"Ollama ({_ollama_model_name()}): {ollama_error!s}")
+                errs.append(str(ge))
+        if "ollama" in errors_by_backend:
+            errs.append(f"Ollama ({_ollama_model_name()}): {errors_by_backend['ollama']!s}")
         if not errs:
             errs.append(
-                "No LLM available. Set GEMINI_API_KEY for Gemini, or install Ollama, run `ollama serve`, "
-                f"`ollama pull {_ollama_model_name()}`, and keep OLLAMA_AUTO_FALLBACK=1 (default) or set OLLAMA_MODEL."
+                "No LLM available. Set LLM_PRIORITY (e.g. ollama,gemini), run `ollama serve` and "
+                f"`ollama pull {_ollama_model_name()}`, and/or set GEMINI_API_KEY."
             )
         return jsonify({"error": " ".join(errs), "ocr_preview": preview}), 502
 
@@ -603,6 +757,7 @@ def analyze_report():
     tests = payload.get("tests") or []
     if not isinstance(tests, list):
         tests = []
+    tests = _normalize_test_rows(tests)
 
     out = _analysis_response_payload(
         summary=summary,
@@ -624,6 +779,42 @@ def analyze_report():
         app.logger.warning("Could not write report cache %s: %s", cache_path, exc)
 
     return jsonify(out)
+
+
+def _chat_try_gemini(
+    contents: list[types.Content],
+    *,
+    include_report_context: bool,
+) -> tuple[str | None, BaseException | None]:
+    try:
+        client = get_gemini_client()
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=_chat_system_instruction(include_report_context=include_report_context),
+            ),
+        )
+        return (response.text or "").strip() or None, None
+    except (genai_errors.ClientError, genai_errors.ServerError) as exc:
+        return None, exc
+    except Exception as exc:  # noqa: BLE001
+        return None, exc
+
+
+def _chat_try_ollama(
+    contents: list[types.Content],
+    *,
+    include_report_context: bool,
+) -> tuple[str | None, BaseException | None]:
+    try:
+        reply = _ollama_chat_reply(
+            contents,
+            _chat_system_instruction(include_report_context=include_report_context),
+        ).strip() or None
+        return reply, None
+    except Exception as exc:  # noqa: BLE001
+        return None, exc
 
 
 @app.route("/api/chat", methods=["POST"])
@@ -673,53 +864,58 @@ def chat():
     )
 
     reply: str | None = None
-    gemini_error: BaseException | None = None
-    ollama_error: BaseException | None = None
     llm_used = "gemini"
+    errors_by_backend: dict[str, BaseException] = {}
 
-    if _gemini_configured():
-        try:
-            client = get_gemini_client()
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=_chat_system_instruction(include_report_context=include_report),
-                ),
-            )
-            reply = (response.text or "").strip() or None
-        except (genai_errors.ClientError, genai_errors.ServerError) as exc:
-            gemini_error = exc
-        except Exception as exc:  # noqa: BLE001
-            gemini_error = exc
-
-    if not reply and _ollama_should_try():
-        try:
-            reply = _ollama_chat_reply(
-                contents,
-                _chat_system_instruction(include_report_context=include_report),
-            ).strip() or None
-            llm_used = "ollama"
-        except Exception as exc:  # noqa: BLE001
-            ollama_error = exc
+    for backend in _llm_priority():
+        if backend == "ollama":
+            if not _ollama_enabled():
+                continue
+            rep, err = _chat_try_ollama(contents, include_report_context=include_report)
+            if err is None and rep:
+                reply = rep
+                llm_used = "ollama"
+                break
+            if err is not None:
+                errors_by_backend["ollama"] = err
+                app.logger.warning("chat: Ollama failed (%s)", err)
+        elif backend == "gemini":
+            if not _gemini_configured():
+                continue
+            rep, err = _chat_try_gemini(contents, include_report_context=include_report)
+            if err is None and rep:
+                reply = rep
+                llm_used = "gemini"
+                break
+            if err is not None:
+                errors_by_backend["gemini"] = err
+                app.logger.warning("chat: Gemini failed (%s)", err)
 
     if not reply:
         errs: list[str] = []
-        if gemini_error is not None:
-            if isinstance(gemini_error, (genai_errors.ClientError, genai_errors.ServerError)):
-                errs.append(_gemini_error_message(gemini_error))
+        if "gemini" in errors_by_backend:
+            ge = errors_by_backend["gemini"]
+            if isinstance(ge, (genai_errors.ClientError, genai_errors.ServerError)):
+                errs.append(_gemini_error_message(ge))
             else:
-                errs.append(str(gemini_error))
-        if ollama_error is not None:
-            errs.append(f"Ollama ({_ollama_model_name()}): {ollama_error!s}")
+                errs.append(str(ge))
+        if "ollama" in errors_by_backend:
+            errs.append(f"Ollama ({_ollama_model_name()}): {errors_by_backend['ollama']!s}")
         if not errs:
             errs.append(
-                "No LLM for chat. Set GEMINI_API_KEY, or run `ollama serve` with `ollama pull "
-                f"{_ollama_model_name()}` (auto-fallback is on by default)."
+                "No LLM for chat. Set LLM_PRIORITY (e.g. ollama,gemini), GEMINI_API_KEY, and/or run `ollama serve` "
+                f"with `ollama pull {_ollama_model_name()}`."
             )
         return jsonify({"error": " ".join(errs)}), 502
 
-    return jsonify({"reply": reply, "llm": llm_used})
+    llm_model = GEMINI_MODEL if llm_used == "gemini" else _ollama_model_name()
+    app.logger.info(
+        "chat: response from %s (%s) include_report_context=%s",
+        llm_used,
+        llm_model,
+        include_report,
+    )
+    return jsonify({"reply": reply, "llm": llm_used, "llm_model": llm_model})
 
 
 _ensure_responses_dir()
