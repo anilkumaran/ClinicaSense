@@ -1,15 +1,20 @@
 # ClinicaSense
 
-Prototype SPA (Bootstrap 5 + vanilla JS) under **`ui/`**, with a Flask backend under **`api/`**: OCR lab reports with **Tesseract**, then an LLM for structured JSON (default order **Ollama → Gemini** via **`LLM_PRIORITY`**), plus a health Q&A chat (general vs “about my report” via a checkbox).
+ClinicaSense is an **AI-powered, local-first** app that converts **lab report PDFs** into a clear, patient-friendly summary and a structured table of results, then lets you ask follow-up questions grounded in that analysis—without needing to paste your report into a general chatbot.
+
+**Highlights**
+- **Local-first by default**: prefers **Ollama** (offline) and can fall back to **Gemini** based on `LLM_PRIORITY`.
+- **Structured output**: consistent JSON + UI (summary, follow-ups, extracted values).
+- **Repeatable**: on-disk caching under `api/responses/` for the same filename.
 
 ## Prerequisites
 
 | Requirement | Purpose |
 |-------------|---------|
 | **Python 3.10+** | Flask API |
-| **[Tesseract](https://github.com/tesseract-ocr/tesseract)** | OCR for images / scanned PDF pages (`brew install tesseract` on macOS) |
-| **Google AI Studio API key** | Gemini when listed in **`LLM_PRIORITY`** — [create a key](https://aistudio.google.com/apikey) |
 | **[Ollama](https://ollama.com)** (recommended) | Local LLM; default **`LLM_PRIORITY=ollama,gemini`** tries Ollama first |
+| **Google AI Studio API key** *(optional)* | Only needed if you want **Gemini** in `LLM_PRIORITY` — [create a key](https://aistudio.google.com/apikey) |
+| **[Tesseract](https://github.com/tesseract-ocr/tesseract)** *(optional)* | Needed only for **scanned PDFs** (image-only pages). Selectable-text PDFs work without it. |
 
 ## Project layout
 
@@ -42,7 +47,7 @@ Edit **`api/.env`**:
 | Variable | Required | Description |
 |----------|----------|-------------|
 | **`LLM_PRIORITY`** | No | Comma-ordered backends: **`ollama`**, **`gemini`** (extensible in code). Default **`ollama,gemini`**. Example: **`gemini,ollama`** to prefer Gemini. |
-| **`GEMINI_API_KEY`** | For Gemini in the chain | From [Google AI Studio](https://aistudio.google.com/apikey). If Ollama is first and works, Gemini may never run. |
+| **`GEMINI_API_KEY`** | Only if using Gemini | From [Google AI Studio](https://aistudio.google.com/apikey). Required only when `gemini` is in `LLM_PRIORITY` and reached. |
 | **`GEMINI_MODEL`** | No | Overrides default `gemini-2.5-flash`. |
 | **`OLLAMA_ENABLED`** | No | Default **`1`**. Set **`0`** to skip Ollama even if it appears in **`LLM_PRIORITY`**. |
 | **`OLLAMA_MODEL`** | No | Default **`llama3.2`**. Use any tag you have pulled (e.g. `llama3.1:8b`). |
@@ -63,7 +68,7 @@ A **repo-root `.env`** is also loaded as a fallback after `api/.env` (later keys
 
 3. There is **no** Ollama build of Gemini; **`llama3.2`** / **`llama3.1`** / **Qwen**-class models are common open alternatives for similar chat + JSON tasks.
 
-With default **`LLM_PRIORITY=ollama,gemini`**, analyze/chat **try Ollama first**; if Ollama errors or is disabled, **Gemini** is used when **`GEMINI_API_KEY`** is set.
+With default **`LLM_PRIORITY=ollama,gemini`**, analyze/chat **try Ollama first**; if Ollama errors or is disabled, **Gemini** is used only when **`GEMINI_API_KEY`** is set.
 
 ### 4. Run the API
 
@@ -96,3 +101,14 @@ You should see `llm_priority`, `gemini_configured`, `gemini_model`, `ollama_mode
 - **Chat:** Use the **“about my analyzed report”** checkbox only for follow-ups tied to the last analysis; leave it off for general health questions.
 - **Disclaimer:** Not a medical device; not for clinical decisions.
 - **Storage:** No server-side chat DB; chat history stays in the browser for this prototype.
+
+## Prepared By
+
+- **Sharanya B** (25000I0011)  
+- **Sabitha G** (25000I0052)
+
+### Project Guide
+
+**Saloni F**
+
+IEEE paper: https://ieeexplore.ieee.org/document/11396293
