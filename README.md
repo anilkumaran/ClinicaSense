@@ -3,104 +3,266 @@
 ClinicaSense is an **AI-powered, local-first** app that converts **lab report PDFs** into a clear, patient-friendly summary and a structured table of results, then lets you ask follow-up questions grounded in that analysis—without needing to paste your report into a general chatbot.
 
 **Highlights**
+
 - **Local-first by default**: prefers **Ollama** (offline) and can fall back to **Gemini** based on `LLM_PRIORITY`.
 - **Structured output**: consistent JSON + UI (summary, follow-ups, extracted values).
 - **Repeatable**: on-disk caching under `api/responses/` for the same filename.
 
-## Prerequisites
+---
 
-| Requirement | Purpose |
-|-------------|---------|
-| **Python 3.10+** | Flask API |
-| **[Ollama](https://ollama.com)** (recommended) | Local LLM; default **`LLM_PRIORITY=ollama,gemini`** tries Ollama first |
-| **Google AI Studio API key** *(optional)* | Only needed if you want **Gemini** in `LLM_PRIORITY` — [create a key](https://aistudio.google.com/apikey) |
-| **[Tesseract](https://github.com/tesseract-ocr/tesseract)** *(optional)* | Needed only for **scanned PDFs** (image-only pages). Selectable-text PDFs work without it. |
+## Setup guide (fresh laptop)
 
-## Project layout
+For a **longer, standalone** walkthrough (checklists, verification, expanded troubleshooting), see **[SETUP.md](SETUP.md)**.
 
-- **`ui/`** — `index.html`, `static/css/`, `static/js/` (served by Flask)
-- **`api/`** — `app.py`, `requirements.txt`, `.env`, `responses/` (cached analyses as `*.json`, gitignored)
+Use this section from a machine that has **none** of the tooling installed yet. Pick your OS where paths differ.
 
-## Setup
+### What you will install
 
-### 1. Virtual environment (use `api/.venv`)
+| Piece | Why |
+|--------|-----|
+| **Git** | Clone the repository. |
+| **Python 3.10+** | Runs the Flask API (`api/app.py`). |
+| **pip + venv** | Isolated dependencies from `api/requirements.txt`. |
+| **Ollama** *(recommended)* | Local LLM; default order tries Ollama before Gemini. |
+| **Google Gemini API key** *(optional)* | Cloud LLM when `gemini` is in `LLM_PRIORITY` and the key is set. |
+| **Tesseract OCR** *(often needed)* | Required for **scanned** PDFs (pages that are images). PDFs with **selectable text** work without it. |
 
-Use a venv **inside `api/`** so imports match `pip install -r requirements.txt` (includes `ollama`, `google-genai`, etc.). If you still have an old **`.venv` at the repo root**, you can remove it and use only `api/.venv`.
+**Time estimate:** about 15–30 minutes on a fast connection (mostly Ollama model download).
+
+---
+
+### A. macOS (Apple Silicon or Intel)
+
+1. **Apple developer tools** (gives you `git` and build tools some Python wheels expect):
+
+   ```bash
+   xcode-select --install
+   ```
+
+2. **Homebrew** (optional but convenient for Python/Tesseract):
+
+   Follow [https://brew.sh](https://brew.sh), then:
+
+   ```bash
+   brew install python tesseract
+   ```
+
+   If you prefer **python.org** installers instead of Homebrew, install Python 3.10+ from [python.org](https://www.python.org/downloads/) and install Tesseract with `brew install tesseract` only.
+
+3. **Verify Python:**
+
+   ```bash
+   python3 --version
+   ```
+
+   You need **3.10 or newer** (3.11/3.12 are fine).
+
+4. **Ollama:**
+
+   - Download and install from [https://ollama.com](https://ollama.com) (includes the background service on macOS), **or** `brew install ollama` if you use Homebrew.
+   - Confirm the API is up:
+
+     ```bash
+     ollama --version
+     curl -s http://127.0.0.1:11434/api/tags | head
+     ```
+
+   - Pull the default model the app expects (**`llama3.2`** unless you override `OLLAMA_MODEL`):
+
+     ```bash
+     ollama pull llama3.2
+     ```
+
+5. **Clone and enter the project:**
+
+   ```bash
+   git clone <your-clone-url> ClinicaSense
+   cd ClinicaSense
+   ```
+
+---
+
+### B. Windows 10/11
+
+1. **Git**: [https://git-scm.com/download/win](https://git-scm.com/download/win)
+
+2. **Python 3.10+**: install from [python.org](https://www.python.org/downloads/) and check **“Add python.exe to PATH”** during setup.
+
+   ```powershell
+   py -3 --version
+   ```
+
+3. **Tesseract** (for scanned PDFs): installer from the [UB Mannheim builds](https://github.com/UB-Mannheim/tesseract/wiki) or your preferred distribution. Ensure `tesseract.exe` is on your **PATH** (the app calls the `tesseract` binary; PyTesseract uses PATH by default).
+
+4. **Ollama**: install from [https://ollama.com](https://ollama.com), then in **PowerShell** or **cmd**:
+
+   ```bat
+   ollama pull llama3.2
+   ```
+
+5. **Clone:**
+
+   ```bat
+   git clone <your-clone-url> ClinicaSense
+   cd ClinicaSense
+   ```
+
+Use **`py -3`** instead of **`python3`** in the venv commands below if that is what works on your PC.
+
+---
+
+### C. Linux (Debian/Ubuntu-style)
+
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip tesseract-ocr
+```
+
+Install Ollama per [https://ollama.com](https://ollama.com) (Linux instructions), then:
+
+```bash
+ollama pull llama3.2
+```
+
+Clone the repo and `cd` into it as on macOS.
+
+---
+
+### D. Python virtual environment and dependencies
+
+The app expects a virtual environment **inside `api/`** (matches `run.sh` and avoids mixing with system Python).
 
 ```bash
 cd api
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+```
+
+**Activate the venv:**
+
+- macOS / Linux: `source .venv/bin/activate`
+- Windows **cmd**: `.venv\Scripts\activate.bat`
+- Windows **PowerShell**: `.venv\Scripts\Activate.ps1`
+
+Install packages:
+
+```bash
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Always run the app with this venv’s Python (e.g. **`python app.py`** after `activate`, or **`api/.venv/bin/python api/app.py`** from the repo root). Plain `python3` on the PATH may **not** have `ollama` installed.
+**Important:** After setup, run the server with **this venv’s Python** (activated `python` / `pip`, or `api/.venv/bin/python api/app.py` from the repo root). A random system `python3` may not have Flask, `google-genai`, or `ollama` installed.
 
-### 2. Environment file
+---
 
-```bash
-cp .env.example .env
-```
+### E. Configuration (`.env`)
 
-Edit **`api/.env`**:
+1. Copy the example file:
+
+   ```bash
+   cd api
+   cp .env.example .env
+   ```
+
+2. Edit **`api/.env`**. Typical **offline-first** setup:
+
+   - `LLM_PRIORITY=ollama,gemini`
+   - Leave `GEMINI_API_KEY` blank until you want Gemini; Ollama will be used first.
+
+   Typical **cloud-first** setup:
+
+   - `LLM_PRIORITY=gemini,ollama`
+   - Set `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey).
+
+**Variable reference**
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| **`LLM_PRIORITY`** | No | Comma-ordered backends: **`ollama`**, **`gemini`** (extensible in code). Default **`ollama,gemini`**. Example: **`gemini,ollama`** to prefer Gemini. |
-| **`GEMINI_API_KEY`** | Only if using Gemini | From [Google AI Studio](https://aistudio.google.com/apikey). Required only when `gemini` is in `LLM_PRIORITY` and reached. |
-| **`GEMINI_MODEL`** | No | Overrides default `gemini-2.5-flash`. |
-| **`OLLAMA_ENABLED`** | No | Default **`1`**. Set **`0`** to skip Ollama even if it appears in **`LLM_PRIORITY`**. |
-| **`OLLAMA_MODEL`** | No | Default **`llama3.2`**. Use any tag you have pulled (e.g. `llama3.1:8b`). |
-| **`OLLAMA_HOST`** | No | Only if Ollama is not on `http://127.0.0.1:11434`. |
-| **`OLLAMA_TIMEOUT_SEC`** | No | Default `180`. |
-| **`OLLAMA_AUTO_FALLBACK`** | No | Legacy health flag only; routing uses **`LLM_PRIORITY`**. |
+| `LLM_PRIORITY` | No | Comma order: `ollama`, `gemini`. Default in code: `ollama,gemini`. First backend that succeeds wins. |
+| `GEMINI_API_KEY` | If using Gemini | API key from AI Studio. |
+| `GEMINI_MODEL` | No | Default: `gemini-2.5-flash`. |
+| `OLLAMA_ENABLED` | No | Default `1`. Set `0` to skip Ollama even if listed in `LLM_PRIORITY`. |
+| `OLLAMA_MODEL` | No | Default `llama3.2`. Must be a model you have pulled (`ollama pull …`). |
+| `OLLAMA_HOST` | No | If Ollama is not on `127.0.0.1:11434`. |
+| `OLLAMA_TIMEOUT_SEC` | No | Default `180`. |
+| `OLLAMA_AUTO_FALLBACK` | No | Legacy health flag; routing uses `LLM_PRIORITY`. |
 
-A **repo-root `.env`** is also loaded as a fallback after `api/.env` (later keys do not override earlier ones for duplicates—see `app.py`).
+**Optional repo-root `.env`:** The app also loads `.env` from the **repository root** after `api/.env`. Per `python-dotenv` rules, **already-set variables are not overwritten** by the second file—so put primary settings in `api/.env`.
 
-### 3. Ollama (default first in `LLM_PRIORITY`)
+**Runtime overrides:** You can export variables in the shell before starting the app (e.g. `export PORT=8080`).
 
-1. Install Ollama from [ollama.com](https://ollama.com) and start the daemon (**`ollama serve`**), or use the desktop app (it keeps the API running).
-2. Pull a model (default assumed by the app is **`llama3.2`**):
+---
 
-   ```bash
-   ollama pull llama3.2
-   ```
+### F. Run the application
 
-3. There is **no** Ollama build of Gemini; **`llama3.2`** / **`llama3.1`** / **Qwen**-class models are common open alternatives for similar chat + JSON tasks.
-
-With default **`LLM_PRIORITY=ollama,gemini`**, analyze/chat **try Ollama first**; if Ollama errors or is disabled, **Gemini** is used only when **`GEMINI_API_KEY`** is set.
-
-### 4. Run the API
+**Option 1 — Manual (good for learning)**
 
 ```bash
 cd api
-source .venv/bin/activate
+source .venv/bin/activate    # Windows: see above
 python app.py
 ```
 
-Open **http://127.0.0.1:5000**
+**Option 2 — `run.sh` from repo root (macOS/Linux)**
 
-**From repo root without activating:**
-
-```bash
-api/.venv/bin/pip install -r api/requirements.txt
-api/.venv/bin/python api/app.py
-```
-
-### 5. Quick health check
+Creates `api/.venv` if missing, optionally starts `ollama serve` if not reachable, then runs Flask:
 
 ```bash
-curl -s http://127.0.0.1:5000/api/health
+chmod +x run.sh
+./run.sh
 ```
 
-You should see `llm_priority`, `gemini_configured`, `gemini_model`, `ollama_model`, and `ollama_enabled`.
+Requires `curl` for the Ollama check inside `run.sh`.
 
-## Notes
+**URL:** [http://127.0.0.1:5000](http://127.0.0.1:5000) (default). Change with `PORT`, e.g. `PORT=8080 python app.py`.
 
-- **Report cache:** Successful analyses are saved under **`api/responses/<sanitized-filename>.json`** (gitignored). Same filename → cached response without another LLM call (until you delete that file).
-- **Chat:** Use the **“about my analyzed report”** checkbox only for follow-ups tied to the last analysis; leave it off for general health questions.
+**Debug mode:** `FLASK_DEBUG=1 python app.py` (development only).
+
+---
+
+### G. Verify the install
+
+1. **Health endpoint**
+
+   ```bash
+   curl -s http://127.0.0.1:5000/api/health | python3 -m json.tool
+   ```
+
+   Check `llm_priority`, `ollama_enabled`, `gemini_configured`, and model names.
+
+2. **Browser:** open the app, upload a **PDF** under **Report** (the UI currently expects PDFs for upload).
+
+---
+
+### H. Troubleshooting (fresh install)
+
+| Symptom | What to check |
+|---------|----------------|
+| `ModuleNotFoundError` (flask, ollama, …) | You are not using `api/.venv`’s Python. `cd api && source .venv/bin/activate && pip install -r requirements.txt`. |
+| Chat/analyze says Ollama connection failed | Run `ollama serve` (or the Ollama app) and `ollama pull <OLLAMA_MODEL>`. Test `curl http://127.0.0.1:11434/api/tags`. |
+| Gemini 429 / quota | Billing or spend cap on the Google AI project; see error text in UI. Cached analyses under `api/responses/` still work for the **same** filename. |
+| “No text could be extracted” on a **scanned** PDF | Install Tesseract and ensure it is on PATH (`tesseract --version`). |
+| “Image upload is a planned feature” | Upload a **PDF** for now; image uploads are not enabled in the current server path. |
+| Port 5000 in use | `PORT=8080 python app.py` or stop the other process using 5000. |
+| SSL/corporate proxy | Pip or `ollama pull` may need proxy env vars (`HTTPS_PROXY`, etc.); fix network first. |
+
+---
+
+### I. Project layout
+
+- **`ui/`** — `index.html`, `static/css/`, `static/js/` (served by Flask)
+- **`api/`** — `app.py`, `requirements.txt`, `.env`, `responses/` (cached analyses as `*.json`, gitignored)
+- **`demo/`** — sample PDFs and prompts (optional)
+
+---
+
+### J. Behavior notes
+
+- **Report cache:** Successful analyses are saved as **`api/responses/<sanitized-filename>.json`**. Re-uploading the **same filename** returns the cached JSON without calling the LLM again (delete the file to force re-analysis).
+- **Chat:** Use **“about my analyzed report”** only for questions tied to the last analysis; leave it off for general health questions so the model does not use lab context.
 - **Disclaimer:** Not a medical device; not for clinical decisions.
-- **Storage:** No server-side chat DB; chat history stays in the browser for this prototype.
+- **Privacy:** No server-side chat database in this prototype; chat history stays in the browser session (`sessionStorage` for report snapshot).
+
+---
 
 ## Prepared By
 

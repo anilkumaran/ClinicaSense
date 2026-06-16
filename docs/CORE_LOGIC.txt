@@ -1,0 +1,111 @@
+CLINICASENSE — CORE LOGIC (FOR PROJECT REPORT)
+
+Flow: Upload PDF → extract text → LLM (Ollama/Gemini) → JSON → UI → optional chat
+
+Source files: api/app.py (backend), ui/static/js/app.js (frontend)
+Note: Snippets below are shortened for readability; the real code includes full error handling and caching.
+
+
+1. PDF TEXT EXTRACTION (api/app.py)
+
+def extract_text_from_pdf(data: bytes) -> str:
+    doc = fitz.open(stream=data, filetype="pdf")
+    parts = []
+    for page in doc:
+        text = page.get_text("text") or ""
+        if text.strip():
+            parts.append(text.strip())
+        else:
+            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
+            img = Image.open(io.BytesIO(pix.tobytes("png")))
+            parts.append(pytesseract.image_to_string(img))
+    doc.close()
+    return "\n\n".join(parts)
+
+
+2. REPORT ANALYSIS ENDPOINT (api/app.py)
+
+@app.route("/api/analyze-report", methods=["POST"])
+def analyze_report():
+    f = request.files["file"]
+    report_key = _report_cache_key(f.filename)
+
+    if os.path.isfile(_response_cache_path(report_key)):
+        return jsonify(cached_analysis)  # skip LLM if same filename
+
+    ocr_text, source = extract_text_from_upload(f)
+    if not ocr_text.strip():
+        return jsonify({"error": "No text extracted"}), 422
+
+    payload = None
+    for backend in _llm_priority():  # e.g. ollama, then gemini
+        if backend == "ollama" and _ollama_enabled():
+            payload, err = _analyze_try_ollama(ocr_text)
+        elif backend == "gemini" and _gemini_configured():
+            payload, err = _analyze_try_gemini(ocr_text)
+        if payload is not None:
+            break
+
+    out = {
+        "summary": payload["summary"],
+        "abnormalities": payload["abnormalities"],
+        "tests": _normalize_test_rows(payload["tests"]),
+        "report_key": report_key,
+    }
+    save_cache(report_key, out)
+    return jsonify(out)
+
+
+3. HEALTH CHAT ENDPOINT (api/app.py)
+
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    body = request.get_json() or {}
+    message = body.get("message", "").strip()
+    include_report = body.get("include_report_context", False)
+
+    contents = []
+    if include_report:
+        ctx = body.get("report_context") or load_from_cache(body.get("report_key"))
+        contents.extend(_report_bootstrap_contents(ctx))
+
+    for item in body.get("history", [])[-20:]:
+        contents.append(user_or_model_message(item))
+
+    contents.append(user_message(message))
+
+    for backend in _llm_priority():
+        reply = try_chat_backend(backend, contents)
+        if reply:
+            return jsonify({"reply": reply, "llm": backend})
+    return jsonify({"error": "No LLM available"}), 502
+
+
+4. FRONTEND — UPLOAD AND CHAT (ui/static/js/app.js)
+
+// Analyze
+const fd = new FormData();
+fd.append("file", selectedFile);
+const res = await fetch("/api/analyze-report", { method: "POST", body: fd });
+const data = await res.json();
+// render summary, abnormalities, tests table
+lastReportContext = { summary: data.summary, tests: data.tests, ... };
+
+// Chat
+const payload = {
+  message: text,
+  history: chatHistory,
+  include_report_context: chatAboutReport.checked,
+};
+if (chatAboutReport.checked) payload.report_context = lastReportContext;
+const res = await fetch("/api/chat", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(payload),
+});
+
+
+SUMMARY (ONE SENTENCE FOR REPORT)
+
+ClinicaSense reads a lab PDF locally, sends extracted text to an LLM in configurable order (Ollama first, Gemini fallback), returns structured JSON for the UI, and optionally grounds follow-up chat in that analysis when the user checks “about my analyzed report.”
+

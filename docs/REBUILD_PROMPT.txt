@@ -1,0 +1,266 @@
+Prompt: Build ClinicaSense from scratch
+
+You are building ClinicaSense, a local-first web app that helps users understand lab report PDFs in plain language and chat about health topics—with optional grounding in their analyzed report.
+
+This is not a medical device. It is for education and demonstration only. Always include disclaimers that it does not replace a clinician.
+
+
+PRODUCT SUMMARY
+
+ClinicaSense is an AI-powered app that:
+1. Accepts a PDF lab report upload
+2. Extracts text locally (embedded PDF text + OCR fallback for scanned pages)
+3. Sends extracted text to an LLM and returns structured JSON: summary, abnormalities list, and a tests table
+4. Lets the user chat—either general health Q&A, or report-grounded follow-ups when they opt in
+5. Prefers Ollama (local) by default, with Google Gemini as configurable fallback
+
+Tagline: "Lab results, in plain language"
+
+Subtitle: "AI-powered, local-first app that converts lab report PDFs into a clear, patient-friendly summary and structured table of results, then lets you ask follow-up questions grounded in that analysis."
+
+
+TECH STACK (REQUIRED)
+
+Layer          Choice
+Backend        Python 3.10+, Flask
+Frontend       HTML5, Bootstrap 5, vanilla JavaScript, custom CSS
+PDF            PyMuPDF (fitz) — embedded text first
+OCR            Tesseract via pytesseract + Pillow (for blank/scanned PDF pages)
+Cloud LLM      Google Gemini via google-genai
+Local LLM      Ollama via ollama Python client
+Config         python-dotenv — api/.env
+Font           Nunito (Google Fonts)
+
+Do not use React, FastAPI, or a database for the prototype. Chat history stays in the browser; analyses cache as JSON files on disk.
+
+
+REPOSITORY LAYOUT
+
+ClinicaSense/
+├── run.sh                 # Optional: venv + start Ollama if needed + run Flask
+├── README.md
+├── api/
+│   ├── app.py             # All backend logic
+│   ├── requirements.txt
+│   ├── .env.example
+│   └── responses/         # Cached analysis JSON (gitignored except .gitkeep)
+├── ui/
+│   ├── index.html
+│   └── static/
+│       ├── css/style.css
+│       └── js/app.js
+└── demo/                  # Optional sample PDFs
+
+Flask serves ui/ as templates + static. Default URL: http://127.0.0.1:5000.
+
+
+ENVIRONMENT VARIABLES (api/.env)
+
+LLM_PRIORITY=ollama,gemini          # comma order; first success wins
+GEMINI_API_KEY=                     # optional if using Gemini
+GEMINI_MODEL=gemini-2.5-flash       # default
+OLLAMA_ENABLED=1
+OLLAMA_MODEL=llama3.2
+OLLAMA_HOST=http://127.0.0.1:11434
+OLLAMA_TIMEOUT_SEC=180
+PORT=5000
+
+Extensible design: support adding more backends later via a known-backend set and priority list.
+
+
+API ENDPOINTS
+
+GET /
+Serve the single-page UI (index.html).
+
+GET /api/health
+Return JSON:
+{
+  "status": "ok",
+  "llm_priority": ["ollama", "gemini"],
+  "gemini_model": "gemini-2.5-flash",
+  "gemini_configured": true/false,
+  "ollama_model": "llama3.2",
+  "ollama_enabled": true/false
+}
+
+POST /api/analyze-report
+Input: multipart form, field name "file" (PDF only for now)
+
+Flow:
+1. Sanitize filename → report_key
+2. If api/responses/{report_key}.json exists → return cached JSON (cached: true)
+3. Extract text from PDF (PyMuPDF; OCR per page if no embedded text)
+4. If no text → 422 with helpful message
+5. Loop LLM_PRIORITY backends; first successful structured response wins
+6. Normalize output; save cache file; return JSON
+
+Output JSON schema:
+{
+  "summary": "string — patient-friendly plain English",
+  "abnormalities": ["string"],
+  "tests": [
+    {
+      "test_name": "string (include abbreviation expansion, e.g. Hemoglobin (Hgb))",
+      "result": "string",
+      "reference_range": "string",
+      "reference_range_source": "report | clinicasense_estimate"
+    }
+  ],
+  "ocr_preview": "first ~2000 chars of extracted text",
+  "source": "pdf",
+  "report_key": "sanitized-filename",
+  "cached": false,
+  "llm": "ollama | gemini",
+  "llm_model": "model name used"
+}
+
+LLM prompt rules for analysis:
+- Expand medical abbreviations (WBC, Hgb, TSH, etc.)
+- Plain English summary, 8th–10th grade reading level
+- abnormalities: empty array [] if everything looks in range
+- reference_range_source: "report" if from lab sheet; "clinicasense_estimate" if AI fills a missing range (never label guesses as "report")
+- Do not invent patient result values from OCR
+- Gemini: use response_mime_type: application/json + JSON schema
+- Ollama: use format: json when supported
+
+POST /api/chat
+Input JSON:
+{
+  "message": "user question",
+  "history": [{"role": "user"|"model", "content": "..."}],
+  "include_report_context": true/false,
+  "report_context": { "summary", "abnormalities", "tests", ... },
+  "report_key": "optional — load from disk cache if context missing"
+}
+
+Flow:
+1. If include_report_context is true, inject report JSON as bootstrap user+model turns so the LLM knows the analysis
+2. Append last 20 history turns + new user message
+3. Same LLM_PRIORITY loop as analyze
+4. Return { "reply": "...", "llm": "...", "llm_model": "..." }
+
+Chat system prompt must:
+- Be calm, plain-language medical information assistant (not diagnosis)
+- Encourage professional care for emergencies
+- When report context is included: answer from that JSON only; never claim report is missing
+- Treat clinicasense_estimate ranges as approximate, not lab truth
+- Output: short paragraphs, "- " bullets, no markdown headings, plain text only
+
+
+CORE BACKEND LOGIC (implement in api/app.py)
+
+1. extract_text_from_pdf(data) — PyMuPDF per page; OCR if page text empty
+2. extract_text_from_upload(file) — PDF only; non-PDF returns "image_future" with friendly "coming soon" message
+3. _llm_priority() — parse LLM_PRIORITY env
+4. _analyze_try_ollama(ocr_text) / _analyze_try_gemini(ocr_text)
+5. _normalize_test_rows(tests) — ensure reference_range_source
+6. Cache — read/write api/responses/{report_key}.json
+7. Logging — log which backend served each analyze/chat request
+8. Cache-Control — no-store for / and /static/* during dev
+9. Max upload — 16 MB
+
+
+UI REQUIREMENTS (ui/index.html + CSS + JS)
+
+Navbar (sticky, primary blue)
+- Brand: 🩺 ClinicaSense
+- Nav links: 📋 Your lab report (#report), 💬 Chat & questions (#chat)
+- Active link highlighting based on URL hash
+
+Section 1 — Lab report (#report, light blue-tinted background)
+- Drag-and-drop + browse for PDF only (accept=".pdf")
+- Non-PDF selection → "Images are coming soon — please upload a PDF"
+- Button: 🔬 Analyze report (disabled until PDF selected; spinner while analyzing)
+- Results panel:
+  - Summary paragraph
+  - If abnormalities exist → heading ⚠️ Possible abnormalities / follow-ups + bullet list
+  - If empty abnormalities → heading Looking good on this report (green style) + reassuring blurb
+  - Table: Test name | Result | Reference range
+  - Badge on estimated ranges: "ClinicaSense estimate — not from your report" (only for clinicasense_estimate; do not show "From your report" badge)
+
+Section 2 — Chat (#chat, light green-tinted background)
+- Chat window with WhatsApp-like bubbles
+- Sender labels: You (blue, small muted caption) and ClinicaSense
+- Live faded draft bubble while user types
+- Checkbox: "This message is about my analyzed report"
+- Tip when report exists: leave checkbox off for general questions
+- Textarea with subtle placeholder; ➤ Send button
+- Loading: "Thinking…" spinner
+- Store lastReportContext + report_key in sessionStorage for page refresh
+
+Section 3 — Why ClinicaSense (light orange background)
+Bullet points:
+- Trust & Provenance — labeled reference ranges
+- Security / PHI — local Ollama keeps data on machine
+- Cost control — on-disk caching
+
+Styling
+- Font: Nunito
+- Three visually distinct section backgrounds with borders/shadows
+- Highlighted chat composer area
+- Blue section headings for report blocks
+- Responsive Bootstrap layout
+- Medical emojis where appropriate (🩺 📋 💬 🧪 ⚠️)
+
+No footer disclaimer paragraph.
+
+
+FRONTEND JS LOGIC (ui/static/js/app.js)
+
+1. File select / drag-drop → validate PDF
+2. POST /api/analyze-report with FormData
+3. Render summary, abnormalities or good-health state, tests table
+4. Persist report snapshot to sessionStorage
+5. Chat submit → POST /api/chat with history (max 20 turns client-side)
+6. Include report_context only when checkbox checked
+7. Escape HTML when rendering table cells
+
+
+run.sh (Unix/macOS/Linux)
+
+- Create api/.venv if missing; pip install requirements
+- If ollama on PATH and not reachable → start ollama serve in background; cleanup on exit
+- Run api/.venv/bin/python app.py
+- Print URL http://127.0.0.1:5000
+
+
+DEPENDENCIES (api/requirements.txt)
+
+flask>=3.0.0
+google-genai
+ollama>=0.3.0
+pytesseract>=0.3.10
+Pillow>=10.0.0
+PyMuPDF>=1.23.0
+python-dotenv>=1.0.0
+
+
+ERROR HANDLING
+
+- Empty PDF text → 422 with actionable message (install Tesseract for scans)
+- Image upload → "planned future feature; upload PDF"
+- Gemini 429/quota → clear billing/quota message
+- All LLMs fail → 502 with combined errors
+- Invalid model JSON → 502 with optional raw output snippet
+
+
+WHAT NOT TO BUILD (OUT OF SCOPE)
+
+- User accounts / authentication
+- Server-side chat database
+- Image upload (defer with friendly message)
+- Word/.docx upload
+- EHR/FHIR integration
+- Multi-tenant SaaS
+
+
+DELIVERABLES
+
+1. Full working repo matching layout above
+2. README.md with setup (venv, Ollama pull, optional Gemini key, Tesseract for scans)
+3. api/.env.example
+4. run.sh
+5. Clean, commented code; match behavior described
+
+Build the complete project step by step: backend first, then UI, then run.sh and README. Verify with a sample lab PDF.

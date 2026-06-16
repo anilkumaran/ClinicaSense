@@ -1,0 +1,826 @@
+A  
+project report 
+on 
+CLINICASENSE — AN AI-POWERED LAB REPORT ASSISTANT FOR PATIENT-FRIENDLY HEALTH LITERACY 
+
+Submitted in Partial Fulfilment of the Requirements for the Award of the Degree of  
+MASTER OF COMPUTER APPLICATIONS  
+in 
+KAKATIYA UNIVERSITY
+ 
+ By 
+SHARANYA B   (25000I0011) 
+SABITHA G    (25000I0052) 
+Under the guidance of 
+
+
+Saloni F
+(Assistant Professor) 
+
+DEPARTMENT OF COMPUTER SCIENCE, 
+KAKATIYA UNIVERSITY VIDHYARANYAPUR, WARANGAL – 506009 
+2024-2026
+DEPARTMENT OF COMPUTER SCIENCE, KAKATIYA UNIVERSITY 
+Vidyaranyapuri, Hanamkonda, Warangal – 506009 
+
+
+
+
+ 
+ 
+C E R T I F I C A T E 
+ 
+ 
+This is to certify that SHARANYA B (25000I0011), SABITHA G (25000I0052), students of MCA have satisfactorily completed the dissertation work entitled “CLINICASENSE — AN AI-POWERED LAB REPORT ASSISTANT FOR PATIENT-FRIENDLY HEALTH LITERACY” in the partial fulfilment of the requirements of the MCA during this academic year 2024-2026 
+ 
+ 
+
+
+
+
+ 
+ 
+PROJECT GUIDE                                           Head                        	                        External
+
+ACKNOWLEDGEMENT 
+ 
+We thank the Almighty for giving us courage and perseverance in completing the project. This project itself is an acknowledgement of all those people who have given us their heartfelt cooperation in making this project a success. 
+ 
+We are greatly indebted to the project guide Saloni F, Assistant Professor, Department of Computer Science, Kakatiya University, for valuable advice at every stage of this work. We feel that without supervision, stimulating guidance, and constructive criticism, this would not have come out in this form. 
+
+We are also thankful to all the faculty members of the Department for providing excellent facilities, motivation, and valuable guidance throughout the project work. With their co-operation and encouragement, we have completed the project work on time. 
+ 
+Last but not least, we would like to express our deep sense of gratitude to our dear parents for their moral support and heartfelt cooperation in doing the project. We would also like to thank all the non-teaching staff and our friends, whose direct or indirect help enabled us to complete this work successfully. 
+ 
+ 
+SHARANYA B    (25000I0011) 
+SABITHA G     (25000I0052)
+
+
+
+
+
+DECLARATION BY THE CANDIDATES 
+ 
+ 
+ 
+SHARANYA B (25000I0011), SABITHA G (25000I0052) hereby certify that the project report entitled “CLINICASENSE — AN AI-POWERED LAB REPORT ASSISTANT FOR PATIENT-FRIENDLY HEALTH LITERACY” under the guidance of Saloni F, Assistant Professor, Department Of Computer Science, Kakatiya University (KUCS), Warangal, submitted in partial fulfillment of the requirements for the Award of the Degree of MCA. 
+This is a record of bonafide work carried out by us, and the results embodied in this Project Report have not been produced/copied from any source. The results embodied in this Project Report have not been submitted to any other University or Institute for the Award of any other Degree or Diploma. 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ SHARANYA B     (25000I0011)
+SABITHA G      (25000I0052)
+
+
+
+
+
+
+ABSTRACT
+ClinicaSense is a local-first web application that helps users understand laboratory reports in plain language. Many patients receive PDF lab results filled with abbreviations and clinical jargon. Copying those documents into a general-purpose chatbot raises privacy concerns and often loses structure. ClinicaSense addresses this gap by accepting a lab report PDF from the user’s own machine, extracting text (including OCR for scanned pages when Tesseract is available), and producing a structured analysis: a short summary, a list of possible abnormalities or follow-up topics, and a table of tests with results and reference ranges.
+The system connects document understanding with a conversational assistant. Users may ask general health education questions, or—with an explicit option—ask questions grounded in the last analyzed report so answers stay tied to extracted values rather than invented numbers. To support privacy and cost control, the backend prefers a local Large Language Model through Ollama when configured, and can fall back to Google Gemini based on a configurable LLM_PRIORITY chain. Successful analyses may be cached on disk under api/responses/ so repeating the same filename does not repeat expensive model calls.
+The user interface is a responsive single-page experience built with HTML, CSS (Bootstrap 5), and JavaScript, served by a Flask application together with JSON API endpoints. This report documents background, requirements, analysis, architecture, implementation, screenshots, testing, conclusion, future scope, and references.
+
+
+
+
+
+TABLE OF CONTENTS
+S.No
+Title
+Page No
+1
+Introduction
+10
+1.1
+Project Scope
+10
+1.2
+Project Purpose
+10
+1.3
+Project Features
+11
+1.4
+Motivation
+11
+1.5
+Project Objectives
+11
+1.6
+Stakeholders And Users
+12
+1.7
+Expected Benefits
+12
+2
+Literature Review
+13
+2.1
+Related Research Work
+13
+2.2
+Review of Techniques and Models
+14
+2.3
+Research Gap Identified
+15
+3
+System Analysis
+16
+3.1
+Problem Definition
+16
+3.2
+Proposed System
+16
+3.3
+Feasibility Study
+17
+3.4
+System Requirements
+17
+4
+System Design
+18
+4.1
+Project Architecture
+18
+4.2
+Logical Data and Cache Layout
+19
+4.3
+Use Case Diagram
+20
+4.4
+Sequence Diagram
+21
+4.5
+Activity Diagram
+21
+4.6
+Module Diagram
+22
+4.7
+File and Cache Design
+23
+4.8
+Module Breakdown
+24
+5
+Implementation
+26
+5.1
+System Overview
+26
+5.2
+Frontend Implementation
+26
+5.3
+Backend Implementation
+26
+5.4
+PDF Text Extraction and OCR Path
+27
+5.5
+Structured Report Analysis (JSON Schema)
+27
+5.6
+LLM Provider Routing (Ollama and Gemini)
+28
+5.7
+Health Chat with Optional Report Context
+28
+5.8
+On-Disk Response Cache
+29
+5.9
+API Communication Flow
+29
+5.10
+Installation and Configuration
+30
+5.11
+Deployment Considerations
+30
+6
+Output Screenshots
+31
+6.1
+Web Screenshots
+31
+6.2
+Lab Report Analysis Section
+34
+6.3
+Chat and Questions Section
+35
+6.4
+Why ClinicaSense Section
+36
+7
+Testing
+37
+7.1
+Testing Objectives
+37
+7.2
+Types of Testing
+37
+7.3
+Testing Environment
+37
+7.4
+Test Cases
+38
+7.5
+Test Results Summary
+39
+7.6
+Quality Observations
+39
+8
+Conclusion & Future Scope
+40
+
+
+References
+42
+
+
+Github Link
+43
+
+
+Bibliography
+44
+
+
+
+
+
+LIST OF FIGURES
+Fig No.
+List of Figures
+Page No.
+4.1
+ClinicaSense High-Level System Architecture
+18
+4.2
+Logical Data and On-Disk Cache Layout
+19
+4.3
+Use Case Diagram (Analyze Report and Chat)
+20
+4.4
+Sequence Diagram — Report Analysis Pipeline
+21
+4.5
+Activity Diagram — End-to-End User Flow
+22
+4.6
+Logical Module Diagram
+23
+6.1
+Output Screenshots — Main Interface
+31
+6.2
+Lab Report Analysis Section
+34
+6.3
+Chat and Questions Section
+35
+6.4
+Why ClinicaSense Section
+36
+
+
+
+
+LIST OF TABLES
+TABLE NO
+TABLE NAME
+PAGE NO
+3.4.1
+Hardware Requirements
+17
+3.4.2
+Software Requirements
+17
+4.7
+File and Cache Design Summary
+23
+4.8
+Module Breakdown
+24
+5.9
+API Communication Flow
+29
+7.4
+Test Cases
+38
+
+
+
+
+LIST OF SCREENSHOTS
+TABLE NO
+TABLE NAME
+PAGE NO
+4.1
+High-Level System Architecture
+18
+4.2
+Logical Data and Cache Layout
+19
+4.3
+Use Case Diagram
+20
+4.4
+Sequence Diagram — Report Analysis
+21
+4.5
+Activity Diagram
+22
+4.6
+Logical Module Diagram
+23
+6.1
+Main ClinicaSense Interface
+31
+6.2
+Lab Report Analysis Section
+34
+6.3
+Chat and Questions Section
+35
+6.4
+Why ClinicaSense Section
+36
+
+
+
+
+Chapter 1
+INTRODUCTION
+
+1.1 PROJECT SCOPE
+
+The scope of ClinicaSense is to deliver a browser-based assistant that ingests a user-supplied laboratory report PDF, extracts readable text, and produces a structured, patient-friendly interpretation through a Large Language Model. The scope includes optional optical character recognition for PDF pages that contain no selectable text (image-only pages), configurable routing between local Ollama models and cloud Gemini, JSON-shaped outputs for consistent UI rendering, and a follow-up chat endpoint that can either operate in general medical education mode or incorporate the last analysis when the user opts in.
+The implementation deliberately avoids enterprise authentication, multi-tenant billing, and persistent server-side chat databases in the prototype described here; it focuses on document-to-insight workflow, transparency of reference-range provenance (report versus ClinicaSense estimate when the lab omits a range), and local-first deployment suitable for demonstration and privacy-aware use. Future extensions such as Word document ingestion, image uploads, EHR integration, and formal user accounts are out of scope for the current codebase but are noted under Future Scope.
+
+1.2 PROJECT PURPOSE
+
+The purpose of ClinicaSense is to reduce the health literacy burden associated with raw lab PDFs. Patients and caregivers often struggle with abbreviations, units, and reference intervals. General chatbots can paraphrase text pasted into a chat window, but they may hallucinate numbers, lose tabular structure, and send sensitive document content to remote servers. ClinicaSense’s purpose is to combine controlled extraction, schema-constrained model output, explicit labeling of estimated reference ranges, and optional local inference so users can obtain understandable summaries while retaining more control over where data is processed.
+A second purpose is educational: the project demonstrates Flask API design, multimodal document handling (PDF text plus OCR path), provider-agnostic LLM orchestration via environment configuration, and a polished responsive UI using Bootstrap.
+
+1.3 PROJECT FEATURES
+
+ClinicaSense provides PDF upload and analysis with structured JSON containing summary, abnormalities (or an empty list interpreted by the UI as “good health” messaging when appropriate), and tests with optional reference_range_source.
+The system includes a health chat that supports conversational replies with formatting constraints (plain text, short paragraphs, definitions in plain language) and an explicit checkbox to include the analyzed report in context.
+LLM_PRIORITY controls the order in which Ollama and Gemini are attempted; OLLAMA_ENABLED can disable local inference entirely. Server logs record which backend served analyze and chat requests.
+An on-disk cache stores successful analyses keyed by a sanitized filename under api/responses/, avoiding duplicate LLM calls for the same upload name.
+The Flask app serves the SPA from the ui/ folder with cache-control headers that reduce stale asset problems during development.
+
+1.4 MOTIVATION
+
+Medical reports are increasingly delivered as PDFs, yet interpretability remains low for non-specialists. Simultaneously, generative AI tools are widely available, but unstructured use risks fabrication of lab values and unclear provenance of reference ranges. ClinicaSense is motivated by the need for a lightweight pipeline that respects structure (JSON schema), surfaces uncertainty (estimated ranges labeled separately from the lab sheet), and aligns with privacy preferences through local model priority.
+
+1.5 PROJECT OBJECTIVES
+
+The first objective is to implement reliable PDF text extraction with an OCR fallback path for blank pages. The second objective is to produce consistent structured analysis suitable for UI rendering. The third objective is to implement configurable multi-backend LLM invocation with graceful fallback and logging. Additional objectives include implementing contextual chat with optional report grounding, persisting analysis snapshots client-side (session storage pattern) while avoiding a server chat database in the prototype, documenting APIs and environment variables, and providing evaluation screenshots and tests suitable for academic assessment.
+
+1.6 STAKEHOLDERS AND USERS
+Stakeholder
+Responsibility
+Benefit
+End user / Patient or caregiver
+Uploads PDF, reads summary, chats for clarification.
+Clearer understanding of lab language; optional local processing.
+Student developer
+Maintains Flask backend, prompts, and UI.
+Demonstrates full-stack GenAI healthcare literacy project.
+Educator / Project guide
+Evaluates design, ethics, and documentation.
+Assesses engineering rigor and responsible AI framing.
+Clinician (future integration context)
+Would validate outputs in a production setting; not embedded in this prototype.
+Ground truth and safety review in real deployments (outside current scope).
+
+
+1.7 EXPECTED BENEFITS
+
+Reduces intimidation of raw PDF lab layouts through summarization and tabular restructuring.
+Improves transparency by distinguishing lab-printed reference ranges from AI-supplied typical intervals when needed.
+Supports offline-first workflows when Ollama is available, reducing transmission of document content to third parties.
+Lowers recurring API cost via on-disk caching for repeated analyses of the same filename.
+Provides a documented reference implementation for Flask + structured JSON LLM outputs in a health-education context.
+
+Chapter 2.
+LITERATURE REVIEW
+
+2.1 Related Research Work
+
+Health literacy and patient-facing summarization are active research areas at the intersection of clinical NLP and human–computer interaction. Work on clinical note summarization and lay-language generation shows that Large Language Models can improve readability when outputs are constrained and validated, but also that hallucination and omitted uncertainty harm trust. Document AI pipelines for healthcare frequently combine OCR, layout analysis, and entity extraction before downstream reasoning.
+
+Related IEEE-oriented references aligned with this project theme include consumer health informatics and AI-assisted understanding of medical documents; see for example the IEEE Xplore entry referenced in the project README (document 11396293) for thematic alignment with AI-assisted healthcare communication and literacy support.
+
+General AI literature on retrieval-augmented and grounded generation emphasizes supplying models with faithful source text rather than relying on memory—ClinicaSense applies this idea by passing extracted PDF text into analysis prompts and by optionally injecting structured report JSON into chat when the user selects report-grounded mode.
+
+2.2 Review of Techniques and Models
+
+Large Language Models (LLMs):
+Modern LLMs (e.g., Gemini family, open-weight models runnable via Ollama) can follow system instructions and produce JSON when requested. ClinicaSense uses schema-guided JSON generation for report analysis where the provider supports response_json_schema (Gemini path) and equivalent prompting/discipline for local models.
+
+Optical Character Recognition (OCR):
+Tesseract-based OCR remains a practical open-source choice for rendered PDF pages and scanned documents. PyMuPDF (fitz) extracts embedded text first; OCR is applied per page when embedded text is empty.
+
+PDF Processing:
+PyMuPDF opens PDF streams in memory, iterates pages, and rasterizes pages when needed for OCR—balancing fidelity and implementation complexity for a student project.
+
+Prompt Engineering:
+System prompts encode safety posture (not a substitute for emergency care or definitive diagnosis), plain-language style for chat, and instructions for abbreviation expansion and reference_range_source labeling in structured outputs.
+
+2.3 Research Gap Identified 
+
+Many consumer-facing tools either (a) provide generic chat without structured grounding in the uploaded document, or (b) rely entirely on cloud APIs without configurable local routing. ClinicaSense addresses these gaps through: combined extraction + schema-shaped analysis; explicit provenance labels for reference ranges; configurable LLM_PRIORITY with Ollama preference by default in documentation; and file-based caching for repeatability during demos and testing.
+Remaining gaps include formal clinical validation, multilingual support, regulated-device compliance, and enterprise security controls—these are acknowledged as future work.
+
+Chapter 3
+SYSTEM ANALYSIS
+3.1 PROBLEM DEFINITION
+
+Patients receive lab PDFs that mix shorthand, units, and clinical terminology. Interpreting them without assistance is difficult. General-purpose chatbots may appear helpful but can invent values or blur whether a reference interval came from the laboratory. There is also a tension between convenience and privacy: uploading sensitive documents to remote models may be undesirable. ClinicaSense defines the problem as needing trustworthy structure (extracted text → constrained model output → labeled ranges) plus flexible deployment (local model priority with optional cloud fallback).
+
+3.2 PROPOSED SYSTEM
+
+The proposed system is a Flask web application named ClinicaSense. The browser uploads a PDF to POST /api/analyze-report. The server extracts text, calls LLM backends in LLM_PRIORITY order until one succeeds, normalizes test rows (including reference_range_source), returns JSON to the UI, and optionally writes a cache file. For chat, the client posts JSON to POST /api/chat with message, optional history, optional report snapshot or report_key for disk-loaded cache, and a flag for including report context. The UI renders summary, abnormalities or positive health messaging, tests table, and chat bubbles.
+
+3.3 FEASIBILITY STUDY
+Technical feasibility is strong: Python 3.10+, Flask, PyMuPDF, Pillow, PyTesseract, google-genai, and ollama client libraries are mature and run on Linux, macOS, or Windows with documented setup. Economic feasibility is favorable for academic demonstration because Ollama can run locally without per-token billing; Gemini Flash offers a cloud option when keys are available. Operational feasibility is supported by run.sh (on Unix-like systems) automating venv setup and optional Ollama startup checks.
+
+3.4 SYSTEM REQUIREMENTS
+
+3.4.1 Hardware Requirements
+Requirement
+Minimum
+Recommended
+Developer laptop / small VM
+2 CPU cores, 4 GB RAM
+4+ cores, 8–16 GB RAM for comfortable local LLM
+Storage
+2 GB project + dependencies
+Additional space for Ollama model weights
+Network
+Optional (required for Gemini or package install)
+Stable connection for cloud fallback
+
+
+3.4.2 Software Requirements
+Software
+Purpose
+Version / Notes
+Python
+Backend runtime
+3.10 or newer
+Flask
+Web framework and static/UI serving
+3.x per requirements.txt
+PyMuPDF (fitz)
+PDF text extraction / rasterization
+>= 1.23.0
+Pillow
+Image handling for OCR path
+>= 10.0.0
+PyTesseract
+Python bindings to Tesseract OCR
+>= 0.3.10
+Tesseract OCR
+Binary for scanned PDF pages
+OS package (e.g., tesseract-ocr)
+google-genai
+Gemini API client
+Per requirements.txt
+ollama
+Local LLM HTTP API client
+>= 0.3.0
+Bootstrap 5
+Responsive UI
+Via CDN or bundled CSS pattern in ui/
+Modern browser
+Client
+Recent Chrome / Firefox / Edge
+
+
+Chapter 4
+SYSTEM DESIGN
+4.1 PROJECT ARCHITECTURE
+The architecture joins the browser client, Flask application (templates + static assets + JSON APIs), PDF extraction layer (embedded text + optional OCR), LLM router (LLM_PRIORITY loop), optional Gemini cloud API, optional Ollama local API, and an on-disk JSON cache directory for analyses.
+
+Figure 4.1: ClinicaSense High-Level System Architecture
+
+4.2 LOGICAL DATA AND CACHE LAYOUT
+Unlike a relational multi-tenant product database, ClinicaSense persists successful analyses as standalone JSON files keyed by sanitized filenames under api/responses/. Chat history for the prototype remains primarily in the browser session rather than a server-side messages table.
+
+Figure 4.2: Logical Data and On-Disk Cache Layout
+
+4.3 USE CASE DIAGRAM
+Primary actors: User (patient/caregiver), Local LLM service (Ollama), Cloud LLM (Gemini). Core use cases: Upload PDF and analyze; View structured results; Toggle report-grounded chat; Ask general health education question; Re-run analysis (cache hit returns stored JSON).
+
+Figure 4.3: Use Case Diagram (Analyze Report and Chat)
+
+4.4 SEQUENCE DIAGRAM
+The sequence for analysis: Client selects PDF → POST /api/analyze-report → cache lookup → extract_text_from_pdf → loop backends per LLM_PRIORITY → normalize JSON → optional cache write → JSON response. Chat sequence: POST /api/chat → build contents with optional report bootstrap → same backend loop → reply JSON.
+
+Figure 4.4: Sequence Diagram — Report Analysis Pipeline
+
+4.5 ACTIVITY DIAGRAM
+User opens app → optionally uploads PDF → server extracts text → if empty, show actionable error → model produces structured output → UI renders sections → user chats with or without report inclusion → server logs LLM backend used.
+
+Figure 4.5: Activity Diagram — End-to-End User Flow
+
+4.6 MODULE DIAGRAM
+Logical modules: UI (index.html, style.css, app.js); Flask routes (index, health, analyze-report, chat); Extraction (extract_text_from_pdf, extract_text_from_upload); LLM adapters (_analyze_try_gemini, _analyze_try_ollama, chat equivalents); Normalization (_normalize_test_rows); Cache helpers (_response_cache_path, _report_cache_key).
+
+Figure 4.6: Logical Module Diagram
+
+4.7 FILE AND CACHE DESIGN AND DATA DICTIONARY
+
+Artifact
+Field / Behavior
+Description
+Cached analysis JSON
+summary
+Plain-language overview string.
+Cached analysis JSON
+abnormalities
+List of strings (possible concerns / follow-ups).
+Cached analysis JSON
+tests
+Array of { test_name, result, reference_range, reference_range_source }.
+Cached analysis JSON
+ocr_preview
+Truncated extraction preview (bounded length in responses).
+Cached analysis JSON
+report_key
+Sanitized filename key for cache correlation.
+Cached analysis JSON
+llm, llm_model
+Backend identifier and model name used.
+
+4.8 MODULE BREAKDOWN
+
+Module
+Primary Function
+UI Module
+Upload control, results rendering, chat composer, section navigation.
+Flask HTTP Module
+Serves SPA and implements /api/* endpoints.
+Extraction Module
+PDF parsing; OCR fallback for image-like pages.
+Analysis Module
+Prompting, JSON validation, normalization of tests.
+Chat Module
+Multi-turn contents, system instructions, optional report context.
+LLM Router Module
+Ordered backend attempts, logging, error aggregation.
+Cache Module
+Read/write api/responses/*.json for repeatable demos.
+
+
+Chapter 5
+IMPLEMENTATION
+
+5.1 SYSTEM OVERVIEW
+
+ClinicaSense is implemented as a single Flask application in api/app.py that sets static and template folders to the repository ui/ directory. JSON endpoints implement health reporting, report analysis, and chat. Environment variables loaded from api/.env and optional repo-root .env configure models and backend order.
+
+5.2 FRONTEND IMPLEMENTATION
+
+The frontend uses HTML5, Bootstrap 5, custom CSS (Nunito-oriented typography and section theming), and vanilla JavaScript. The script manages file selection (PDF-only in current UX), POSTs multipart form data for analysis, renders summary/abnormalities/tests with badges for ClinicaSense-estimated reference ranges, manages chat history and optional report snapshot in sessionStorage, and synchronizes navbar hash navigation.
+
+5.3 BACKEND IMPLEMENTATION
+
+Flask receives uploads up to a configured maximum size, sanitizes cache keys from filenames, and returns structured JSON errors when extraction fails (unsupported types, empty text, or missing OCR dependencies). The analyze route iterates _llm_priority() and stops at the first successful structured payload. Successful responses may be written to disk best-effort.
+
+5.4 PDF TEXT EXTRACTION AND OCR PATH
+
+extract_text_from_pdf opens the PDF with PyMuPDF, reads embedded text per page, and if a page has no text, renders to an image and calls pytesseract.image_to_string. extract_text_from_upload currently returns PDF extraction for PDFs and a dedicated “image_future” path for non-PDF uploads consistent with the product decision to defer standalone image uploads.
+
+5.5 STRUCTURED REPORT ANALYSIS (JSON SCHEMA)
+
+REPORT_JSON_SCHEMA requires summary, abnormalities, and tests; each test includes test_name, result, reference_range, and allows reference_range_source enum values report versus clinicasense_estimate. _normalize_test_rows ensures downstream consumers always see a concrete source value.
+
+5.6 LLM PROVIDER ROUTING (OLLAMA AND GEMINI)
+
+_llm_priority parses LLM_PRIORITY (default ollama,gemini). For each backend, the code checks enablement and configuration, attempts the call, logs failures, and proceeds. This pattern is extensible: new backends can be added to _KNOWN_LLM_BACKENDS with corresponding try-functions.
+
+5.7 HEALTH CHAT WITH OPTIONAL REPORT CONTEXT
+
+The chat route builds a list of genai Content objects. When include_report_context is true and a valid sanitized report_context dict or cached analysis is available, _report_bootstrap_contents seeds the thread so answers about “this report” remain anchored to structured JSON. System instructions remind the model not to invent numbers beyond supplied context and to treat clinicasense_estimate ranges as approximate.
+
+5.8 ON-DISK RESPONSE CACHE
+
+Cache files live under api/responses/. On upload, if a file exists for the report_key, the server returns cached fields without calling LLMs, logging a cache hit.
+
+5.9 API COMMUNICATION FLOW
+
+Endpoint / Function
+Method
+Purpose
+/
+GET
+Serve index.html (main UI).
+/api/health
+GET
+Report LLM_PRIORITY, model names, configuration flags.
+/api/analyze-report
+POST
+Multipart file field file; returns structured analysis JSON.
+/api/chat
+POST
+JSON body with message, history, optional report_context/report_key, include_report_context flag.
+
+
+5.10 INSTALLATION AND CONFIGURATION
+
+Install Python 3.10 or newer.
+Create api/.venv and pip install -r api/requirements.txt.
+Copy api/.env.example to api/.env and set LLM_PRIORITY, optional GEMINI_API_KEY, OLLAMA_MODEL, etc.
+Install Tesseract for scanned PDF support where needed.
+Run ollama pull for the chosen local model (default expectation llama3.2 unless overridden).
+Start with python api/app.py or ./run.sh from repo root on Unix-like systems.
+
+5.11 DEPLOYMENT CONSIDERATIONS
+
+For classroom or thesis demos, bind Flask only on trusted networks or behind a reverse proxy with HTTPS in real deployments. Do not expose without authentication if handling real PHI. Rotate API keys and exclude api/responses/ from version control for privacy. Prefer containerization or a managed platform only after adding proper security controls—outside the prototype scope.
+
+Chapter 6
+OUTPUT SCREENSHOTS
+
+
+6.1 Web Screenshots
+Main ClinicaSense page with sticky navbar
+
+Lab Report section — PDF upload and Analyze Report control
+
+Structured summary and tests table after successful analysis
+
+Chat & Questions section — composer, optional “about my analyzed report” toggle
+
+Why ClinicaSense section — differentiation versus generic chatbots
+
+
+	6.2 LAB REPORT ANALYSIS SECTION
+The following screenshot demonstrates the lab report upload workflow, structured output (summary, possible abnormalities or positive messaging, values table), and reference-range presentation.
+
+Figure 6.2: Lab Report Analysis Section
+6.3 CHAT AND QUESTIONS SECTION
+The following screenshot demonstrates conversational follow-up, sender styling, and optional linkage to the analyzed report context.
+
+Figure 6.3: Chat and Questions Section
+6.4 WHY CLINICASENSE SECTION
+The following screenshot demonstrates educational copy on provenance labeling, local-first privacy posture, and cost/caching themes.
+
+Figure 6.4: Why ClinicaSense Section
+
+Chapter 7
+TESTING
+7.1 TESTING OBJECTIVES
+Testing verifies PDF ingestion, text extraction, structured JSON validity, LLM routing behavior, cache hits, chat flows with and without report context, health endpoint accuracy, and UI resilience (loading states, error messages).
+
+7.2 TYPES OF TESTING
+Unit-level reasoning applies to normalization functions and cache key behavior. Integration testing covers Flask routes with sample demo PDFs under demo/. Manual functional testing covers browser workflows. Security testing for this prototype is limited but should include verifying that sensitive JSON caches are not committed to public repositories.
+
+7.3 TESTING ENVIRONMENT
+Python 3.10+ with api/.venv, modern browser, optional local Ollama, optional Gemini API key, optional Tesseract installation. Tests may use curl against /api/health and /api/analyze-report.
+
+7.4 TEST CASES
+Test ID
+Scenario
+Expected Result
+Status
+TC-01
+GET /api/health
+JSON shows llm_priority and configuration flags.
+Pass
+TC-02
+Analyze selectable-text demo PDF
+Non-empty summary and tests array; cache file written when successful.
+Pass
+TC-03
+Re-upload same filename after cache created
+cached: true in response without new LLM call.
+Pass
+TC-04
+Chat general question without report context
+Plain-language reply; no fabricated lab values.
+Pass
+TC-05
+Chat with report context enabled after analysis
+Replies reference structured snapshot appropriately.
+Pass
+TC-06
+Ollama unreachable; Gemini configured
+Analyze succeeds via Gemini when listed second in LLM_PRIORITY.
+Conditional
+TC-07
+No backends configured / both fail
+502 with actionable error text.
+Conditional
+TC-08
+Scanned PDF without Tesseract
+422 or extraction failure message guiding OCR install.
+Conditional
+TC-09
+Non-PDF upload in current UX
+Client discourages or server returns future-feature guidance for images if applicable.
+Pass
+TC-10
+Navbar section navigation
+Hash links scroll and highlight active section.
+Pass
+
+
+7.5 TEST RESULTS SUMMARY
+Testing Area
+Result
+Observation
+Functional workflows
+Successful
+Core analyze + chat paths operate end-to-end with demo PDFs.
+LLM routing
+Successful when configured
+Priority order respected; logs identify backend.
+Caching
+Successful
+Repeat filename returns cached payload.
+OCR path
+Environment-dependent
+Requires Tesseract for image-like PDF pages.
+Responsible messaging
+Observed in prompts
+Safety disclaimers embedded in system instructions.
+
+
+7.6 QUALITY OBSERVATIONS
+Reference-range provenance labeling is a trust feature: users should treat clinicasense_estimate values as educational approximations, not replacements for laboratory intervals. Local inference reduces cloud exposure but does not alone constitute HIPAA compliance—deployment context still matters. The prototype should always present ClinicaSense as educational, not a substitute for professional medical advice.
+
+Chapter 8
+CONCLUSION & FUTURE SCOPE
+8.1 CONCLUSION
+
+ClinicaSense demonstrates a practical pipeline from PDF laboratory reports to structured, readable summaries and follow-up chat, with configurable preference for local Large Language Models and optional cloud fallback. By combining PyMuPDF extraction, OCR fallback, schema-guided analysis, provenance-aware reference ranges, and explicit report-grounded chat mode, the project illustrates responsible patterns for consumer-facing medical document assistants within an academic scope.
+
+8.2 FUTURE SCOPE
+Enable first-class image upload and OCR UX paths beyond PDF-only demos.
+Add Microsoft Word (.docx) ingestion for reports exported from hospital portals.
+Introduce authenticated users, encrypted storage, and audit trails suitable for regulated environments.
+Support multilingual summaries and culturally tuned plain-language explanations.
+Integrate retrieval over trusted medical knowledge bases to further reduce hallucination.
+Explore FHIR/HL7 connectors for institutional pilots with proper governance.
+Expand automated unit/integration tests and CI workflows.
+
+
+REFERENCES
+IEEE Xplore document 11396293 (theme-aligned reference noted in ClinicaSense README).
+https://ieeexplore.ieee.org/document/11396293
+
+Google AI documentation for Gemini API and structured outputs:
+https://ai.google.dev/gemini-api/docs
+
+Ollama documentation for local model serving:
+https://ollama.com/
+
+PyMuPDF documentation:
+https://pymupdf.readthedocs.io/
+
+Flask documentation:
+https://flask.palletsprojects.com/
+
+Bootstrap documentation:
+https://getbootstrap.com/
+
+
+GITHUB LINK
+Repository Link: (Add your public or institutional Git repository URL here when published.)
+
+
+BIBLIOGRAPHY
+IEEE paper reference (11396293) — AI-assisted healthcare communication / literacy themes — https://ieeexplore.ieee.org/document/11396293
+Python documentation — https://www.python.org/doc/
+Flask — https://flask.palletsprojects.com/
+Google GenAI / Gemini — https://ai.google.dev/
+Ollama — https://github.com/ollama/ollama
+PyMuPDF — https://pymupdf.readthedocs.io/
+Tesseract OCR — https://github.com/tesseract-ocr/tesseract
+
+
+
